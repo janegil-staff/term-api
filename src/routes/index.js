@@ -1,0 +1,18 @@
+// src/routes/index.js
+import { Router } from "express";
+import mongoose from "mongoose";
+import authRoutes from "./auth.routes.js";
+import companyRoutes from "./companies.routes.js";
+import userRoutes from "./users.routes.js";
+
+const router = Router();
+
+router.get("/health", (req, res) => {
+  res.json({ ok: true, db: mongoose.connection.readyState === 1 ? "up" : "down" });
+});
+
+router.use("/auth", authRoutes);
+router.use("/users", userRoutes);
+router.use("/companies", companyRoutes);
+
+export default router;
