@@ -1,12 +1,11 @@
 // src/controllers/strategyController.js
-import mongoose from "mongoose";
 import { z } from "zod";
+import { resolveCompanyId } from "../lib/companyScope.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { strategyDefaults } from "../lib/strategyDefaults.js";
-import { companyIdOf } from "../middleware/auth.js";
-import { Company } from "../models/Company.js";
-import { StrategySettings, toPublicStrategy } from "../models/StrategySettings.js";
+import { loadStrategySettings as loadSettings } from "../lib/strategyStore.js";
+import { toPublicStrategy } from "../models/StrategySettings.js";
 
 const label = z.string().trim().min(1, "Name can't be empty").max(60);
 const text = (max) => z.string().trim().max(max);
@@ -44,27 +43,6 @@ const controlsSchema = z.object({
 });
 
 const SECTIONS = ["matrix", "riskLevels", "exposures", "controlQualities"];
-
-/** Superadmins pick a company with ?company=<id>; everyone else gets their own company. */
-async function resolveCompanyId(req) {
-  if (req.user.role !== "superadmin") return companyIdOf(req.user);
-
-  const id = req.query.company;
-  if (!id) throw new HttpError(400, "Choose a company first", "COMPANY_REQUIRED");
-  if (!mongoose.isValidObjectId(id) || !(await Company.exists({ _id: id }))) {
-    throw new HttpError(404, "Company not found", "NOT_FOUND");
-  }
-  return String(id);
-}
-
-/** Loads the company's settings, creating them from the TERM defaults the first time. */
-async function loadSettings(companyId) {
-  return StrategySettings.findOneAndUpdate(
-    { company: companyId },
-    { $setOnInsert: strategyDefaults() },
-    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
-  );
-}
 
 function respond(req, res, settings) {
   res.json({ strategy: toPublicStrategy(settings), canEdit: hasRole(req.user.role, "admin") });

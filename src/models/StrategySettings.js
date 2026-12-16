@@ -12,7 +12,16 @@ const riskLevelSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const axisSchema = new mongoose.Schema({ ...keyed, description: { type: String, default: "", maxlength: 500 } }, { _id: false });
+const axisSchema = new mongoose.Schema(
+  {
+    ...keyed,
+    description: { type: String, default: "", maxlength: 500 },
+    // Probabilities only: how often per year (e.g. 52 = weekly) and how that reads
+    perYear: { type: Number, min: 0, default: undefined },
+    frequencyLabel: { type: String, default: undefined, maxlength: 60 },
+  },
+  { _id: false }
+);
 
 const exposureSchema = new mongoose.Schema(
   {
@@ -50,7 +59,7 @@ export function toPublicStrategy(s) {
   return {
     companyId: String(s.company),
     riskLevels: plain(s.riskLevels, ["key", "label", "color", "description"]),
-    probabilities: plain(s.probabilities, ["key", "label", "description"]),
+    probabilities: plain(s.probabilities, ["key", "label", "description", "perYear", "frequencyLabel"]),
     severities: plain(s.severities, ["key", "label", "description"]),
     matrix: s.matrix.map((row) => [...row]),
     toleranceLevel: s.toleranceLevel,

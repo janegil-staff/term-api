@@ -3,23 +3,24 @@
 // Every company gets a copy of these the first time its Strategy page is opened.
 
 export const RISK_LEVELS = [
-  { key: "none", label: "No risk", color: "#22c55e", description: "No measurable exposure. No action needed." },
-  { key: "very_low", label: "Very low risk", color: "#84cc16", description: "Exposure is negligible. Accept and monitor through normal routines." },
-  { key: "low", label: "Low risk", color: "#a3e635", description: "Exposure is acceptable. Keep existing controls in place." },
-  { key: "medium_low", label: "Medium-Low risk", color: "#facc15", description: "Exposure at the edge of what the company accepts. Review controls periodically." },
-  { key: "medium", label: "Medium risk", color: "#fb923c", description: "Exposure above appetite. Treatment should be planned and assigned an owner." },
-  { key: "medium_high", label: "Medium-High risk", color: "#f97316", description: "Significant exposure. Treatment needs priority and management follow-up." },
-  { key: "high", label: "High risk", color: "#ef4444", description: "Unacceptable exposure. Immediate treatment and management attention required." },
+  { key: "none", label: "No risk", color: "#22c55e", description: "No further consideration of the risk is needed." },
+  { key: "very_low", label: "Very low risk", color: "#84cc16", description: "Consideration of risk treatment is not required." },
+  { key: "low", label: "Low risk", color: "#a3e635", description: "The risk shall be monitored. Consideration of risk treatments is not necessarily required." },
+  { key: "medium_low", label: "Medium-Low risk", color: "#facc15", description: "Risk treatment shall be considered. Recommendations should be implemented when they are clearly cost beneficial." },
+  { key: "medium", label: "Medium risk", color: "#fb923c", description: "The risk treatment recommendations shall be implemented as long as they are cost beneficial. NPV > 0" },
+  { key: "medium_high", label: "Medium-High risk", color: "#f97316", description: "The risk treatment recommendations shall be implemented as long as payback period is less than 10 years." },
+  { key: "high", label: "High risk", color: "#ef4444", description: "The risk treatment recommendations shall be implemented as long as expected annual benefit > 0" },
 ];
 
 // Rows of the matrix, from most to least likely
+// perYear = expected occurrences per year, used for expected annual loss
 export const PROBABILITIES = [
-  { key: "frequent", label: "Frequent" },
-  { key: "often", label: "Often" },
-  { key: "occasional", label: "Occasional" },
-  { key: "remote", label: "Remote" },
-  { key: "seldom", label: "Seldom" },
-  { key: "unlikely", label: "Unlikely" },
+  { key: "frequent", label: "Frequent", frequencyLabel: "Daily", perYear: 365 },
+  { key: "often", label: "Often", frequencyLabel: "Weekly", perYear: 52 },
+  { key: "occasional", label: "Occasional", frequencyLabel: "Monthly", perYear: 12 },
+  { key: "remote", label: "Remote", frequencyLabel: "Yearly", perYear: 1 },
+  { key: "seldom", label: "Seldom", frequencyLabel: "Every ten years", perYear: 0.1 },
+  { key: "unlikely", label: "Unlikely", frequencyLabel: "Every 100 years", perYear: 0.01 },
 ];
 
 // Columns of the matrix, from least to most severe
@@ -175,7 +176,7 @@ export const EXPOSURES = [
 // Quality of control, from weakest to strongest
 export const CONTROL_QUALITIES = [
   { key: "none", label: "None", description: "No controls in place for this risk." },
-  { key: "weak", label: "Weak", description: "Controls exist on paper but are rarely followed or tested." },
+  { key: "poor", label: "Poor", description: "Controls exist on paper but are rarely followed or tested." },
   { key: "fair", label: "Fair", description: "Controls are partly implemented and followed with some gaps." },
   { key: "good", label: "Good", description: "Controls are implemented, followed and reviewed regularly." },
   { key: "excellent", label: "Excellent", description: "Controls are fully implemented, tested and continuously improved." },
