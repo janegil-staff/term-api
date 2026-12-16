@@ -7,6 +7,8 @@ const companySchema = new mongoose.Schema(
     // Number of user licenses (superadmins don't count against it)
     maxUsers: { type: Number, required: true, min: 1, default: 5 },
     active: { type: Boolean, default: true },
+    // Created by the seed script or Admin → Sample data; only these can be removed that way
+    sample: { type: Boolean, default: false },
     currency: { type: String, default: "NOK", trim: true, uppercase: true, maxlength: 10 },
     // Each currency change converts all stored amounts with the rate (1 old = rate new)
     currencyHistory: {
@@ -39,6 +41,7 @@ export function toPublicCompany(c) {
     maxUsers: c.maxUsers,
     active: c.active,
     currency: c.currency ?? "NOK",
+    sample: Boolean(c.sample),
     createdAt: c.createdAt,
   };
 }

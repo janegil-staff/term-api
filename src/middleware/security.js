@@ -65,3 +65,13 @@ export const apiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many requests", code: "RATE_LIMITED" },
 });
+
+/** Sample data jobs are heavy: a few per superadmin IP is plenty. */
+export const sampleDataLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 10,
+  keyGenerator,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many sample data changes. Try again in a few minutes.", code: "RATE_LIMITED" },
+});

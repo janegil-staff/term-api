@@ -11,7 +11,10 @@
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node src/server.js",
-    "seed:superadmin": "node --env-file=.env scripts/seed-superadmin.js"
+    "seed:superadmin": "node --env-file=.env scripts/seed-superadmin.js",
+    "seed": "node --env-file=.env scripts/seed.js seed",
+    "seed:reset": "node --env-file=.env scripts/seed.js reset",
+    "seed:remove": "node --env-file=.env scripts/seed.js remove"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
