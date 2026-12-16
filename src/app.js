@@ -21,6 +21,8 @@ export function createApp() {
       credentials: true,
     })
   );
+  // Reports carry long texts; everything else keeps the small limit
+  app.use("/api/reports", express.json({ limit: "2mb" }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
   app.use((req, res, next) => {
