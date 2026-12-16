@@ -5,6 +5,10 @@ import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { strategyDefaults } from "../lib/strategyDefaults.js";
 import { loadStrategySettings as loadSettings } from "../lib/strategyStore.js";
+import { BusinessImpact } from "../models/BusinessImpact.js";
+import { FinancingSettings } from "../models/FinancingSettings.js";
+import { Incident } from "../models/Incident.js";
+import { RiskScenario } from "../models/RiskScenario.js";
 import { toPublicStrategy } from "../models/StrategySettings.js";
 
 const label = z.string().trim().min(1, "Name can't be empty").max(60);
@@ -38,6 +42,11 @@ const exposuresSchema = z.object({
   ),
 });
 
+const newExposureSchema = z.object({
+  name: z.string().trim().min(1, "Name can't be empty").max(120),
+  definitions: z.array(text(1000)).default([]),
+});
+
 const controlsSchema = z.object({
   controlQualities: z.array(z.object({ key: z.string(), label, description: text(1000) })),
 });
@@ -53,6 +62,24 @@ function assertSameKeys(stored, incoming, what) {
   const a = stored.map((x) => x.key).join("|");
   const b = incoming.map((x) => x.key).join("|");
   if (a !== b) throw new HttpError(400, `The ${what} list doesn't match. Reload the page and try again.`, "STALE");
+}
+
+const byName = (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" });
+
+/** A stable key from the name, e.g. "Cyber exposure" → "cyber", unique within the list. */
+function exposureKey(name, taken) {
+  const base =
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\bexposure\b/g, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 40) || "exposure";
+  let key = base;
+  for (let n = 2; taken.has(key); n++) key = `${base}_${n}`;
+  return key;
 }
 
 async function save(req, settings) {
@@ -121,6 +148,57 @@ export async function updateExposures(req, res) {
   respond(req, res, await save(req, settings));
 }
 
+// POST /api/strategy/exposures  { name, definitions? }
+export async function addExposure(req, res) {
+  const input = newExposureSchema.parse(req.body ?? {});
+  const settings = await loadSettings(await resolveCompanyId(req));
+  const cols = settings.severities.length;
+  if (input.definitions.length > cols) {
+    throw new HttpError(400, `An exposure has ${cols} severity definitions`, "VALIDATION");
+  }
+  if (settings.exposures.some((e) => e.name.toLowerCase() === input.name.toLowerCase())) {
+    throw new HttpError(409, `“${input.name}” already exists`, "DUPLICATE");
+  }
+  const key = exposureKey(input.name, new Set(settings.exposures.map((e) => e.key)));
+  const definitions = Array.from({ length: cols }, (_, i) => input.definitions[i] ?? "");
+  settings.exposures = [...settings.exposures.map((e) => e.toObject()), { key, name: input.name, definitions }].sort(byName);
+  res.status(201);
+  respond(req, res, await save(req, settings));
+}
+
+// DELETE /api/strategy/exposures/:key — only when nothing uses it
+export async function deleteExposure(req, res) {
+  const companyId = await resolveCompanyId(req);
+  const settings = await loadSettings(companyId);
+  const { key } = req.params;
+  const exposure = settings.exposures.find((e) => e.key === key);
+  if (!exposure) throw new HttpError(404, "That risk exposure no longer exists. Reload the page.", "NOT_FOUND");
+  if (settings.exposures.length === 1) throw new HttpError(400, "Keep at least one risk exposure", "VALIDATION");
+
+  const q = { company: companyId, exposure: key };
+  const [scenarios, incidents, impacts] = await Promise.all([
+    RiskScenario.countDocuments(q),
+    Incident.countDocuments(q),
+    BusinessImpact.countDocuments(q),
+  ]);
+  const uses = [
+    [scenarios, "risk scenario", "risk scenarios"],
+    [incidents, "incident", "incidents"],
+    [impacts, "business impact analysis", "business impact analyses"],
+  ]
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  if (uses.length) {
+    throw new HttpError(409, `“${exposure.name}” is used by ${uses.join(", ")}. Move them to another exposure first.`, "IN_USE");
+  }
+
+  settings.exposures = settings.exposures.filter((e) => e.key !== key);
+  await save(req, settings);
+  // Drop its loss development factors so Financing doesn't keep an unknown key
+  await FinancingSettings.updateOne({ company: companyId }, { $unset: { [`lossFactors.$[].developmentFactors.${key}`]: "" } });
+  respond(req, res, settings);
+}
+
 // PUT /api/strategy/control-qualities
 export async function updateControlQualities(req, res) {
   const { controlQualities } = controlsSchema.parse(req.body ?? {});
@@ -143,6 +221,11 @@ export async function resetSection(req, res) {
       probabilities: defaults.probabilities,
       severities: defaults.severities,
     });
+  } else if (section === "exposures") {
+    // Restore the default exposures' names and definitions; keep exposures the company added itself
+    const defaultKeys = new Set(defaults.exposures.map((e) => e.key));
+    const added = settings.exposures.filter((e) => !defaultKeys.has(e.key)).map((e) => e.toObject());
+    settings.exposures = [...defaults.exposures, ...added].sort(byName);
   } else {
     settings[section] = defaults[section];
   }
