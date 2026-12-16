@@ -8,6 +8,7 @@ import { companyIdOf } from "../middleware/auth.js";
 import { Company } from "../models/Company.js";
 import { User, emptyTwoFactor, toPublicUser } from "../models/User.js";
 import { BCRYPT_ROUNDS, passwordSchema } from "./authController.js";
+import { uniqueUsernameFor } from "../lib/usernames.js";
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), "Invalid id");
 const username = z
@@ -25,7 +26,7 @@ const locationAccessSchema = z.object({
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  username,
+  username: username.optional(), // made from the email when left out
   email: z.email().trim().toLowerCase().max(254),
   password: passwordSchema,
   role: z.enum(ROLES),
@@ -137,7 +138,7 @@ export async function createUser(req, res) {
 
   const user = await User.create({
     name: input.name,
-    username: input.username,
+    username: input.username ?? (await uniqueUsernameFor(input.email)),
     email: input.email,
     passwordHash: await bcrypt.hash(input.password, BCRYPT_ROUNDS),
     role: input.role,

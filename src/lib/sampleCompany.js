@@ -79,14 +79,14 @@ export async function sampleCompanyStatus() {
     ScenarioCorrelation.countDocuments(scope),
     Report.countDocuments(scope),
     STRUCTURE_MODELS.locations.countDocuments(scope),
-    User.find(scope).select("name username role").sort({ name: 1 }),
+    User.find(scope).select("name username email role").sort({ name: 1 }),
   ]);
   return {
     id: String(company._id),
     name: company.name,
     createdAt: company.createdAt,
     counts: { scenarios: scenarioCount, incidents: incidentCount, bias: biaCount, correlations: correlationCount, reports: reportCount, locations: locationCount },
-    users: users.map((u) => ({ id: String(u._id), name: u.name, username: u.username, role: u.role })),
+    users: users.map((u) => ({ id: String(u._id), name: u.name, username: u.username, email: u.email, role: u.role })),
   };
 }
 
@@ -104,8 +104,8 @@ export async function seedSampleCompany({ name = data.DEFAULT_COMPANY_NAME, pass
         : `A real company is already called "${name}". Pick another name with --company.`
     );
   }
-  const taken = await User.find({ username: { $in: data.USERS.map((u) => u.username) } }).select("username");
-  if (taken.length) throw new Error(`These login names are already in use: ${taken.map((u) => u.username).join(", ")}`);
+  const taken = await User.find({ $or: [{ username: { $in: SAMPLE_USERNAMES } }, { email: { $in: data.USERS.map((u) => u.email) } }] }).select("email");
+  if (taken.length) throw new Error(`These sample users already exist: ${taken.map((u) => u.email).join(", ")}`);
 
   const company = await Company.create({ name, maxUsers: 10, currency: "NOK", sample: true });
   try {

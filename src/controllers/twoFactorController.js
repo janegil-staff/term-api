@@ -69,7 +69,7 @@ export async function setup(req, res) {
   user.twoFactor.pendingSecretEnc = encrypt(secret);
   await user.save();
 
-  const uri = otpauthUri(user.username, secret);
+  const uri = otpauthUri(user.email, secret);
   res.json({ secret, uri, qr: await otpauthQrDataUrl(uri) });
 }
 

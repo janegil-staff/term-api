@@ -29,8 +29,8 @@ async function seed(flags) {
 
   const { company, users } = await seedSampleCompany({ name: flags.company, password });
   console.log(`\nSample company ready: ${company.name}`);
-  console.log("Sign in as:");
-  for (const u of users) console.log(`  ${u.username.padEnd(14)} ${u.role.padEnd(9)} ${u.name}`);
+  console.log("Sign in with these emails:");
+  for (const u of users) console.log(`  ${u.email.padEnd(26)} ${u.role.padEnd(9)} ${u.name}`);
   console.log(process.env.SEED_PASSWORD ? "Password: SEED_PASSWORD" : `Password (shown once): ${password}`);
   console.log("Superadmins can also pick the company in the company menu on each page.");
 }

@@ -41,20 +41,24 @@ export async function markLoggedIn(user) {
   await user.save();
 }
 
-const loginSchema = z.object({
-  identifier: z.string({ error: "Enter your username or email" }).trim().min(1, "Enter your username or email").max(254),
-  password: z.string({ error: "Enter your password" }).min(1, "Enter your password").max(200),
-});
+// People sign in with their email. "identifier" is the old field name, accepted while web and API deploy.
+const loginSchema = z
+  .object({
+    email: z.string().trim().max(254).optional(),
+    identifier: z.string().trim().max(254).optional(),
+    password: z.string({ error: "Enter your password" }).min(1, "Enter your password").max(200),
+  })
+  .transform(({ email, identifier, password }) => ({ email: (email || identifier || "").toLowerCase(), password }))
+  .refine((v) => v.email.length > 0, { message: "Enter your email", path: ["email"] });
 
 // POST /api/auth/login
 export async function login(req, res) {
-  const { identifier, password } = loginSchema.parse(req.body ?? {});
-  const id = identifier.toLowerCase();
-  const user = await User.findOne({ $or: [{ username: id }, { email: id }] })
+  const { email, password } = loginSchema.parse(req.body ?? {});
+  const user = await User.findOne({ email })
     .select("+passwordHash")
     .populate("company", "name active currency");
 
-  const invalid = new HttpError(401, "Invalid username or password", "INVALID_CREDENTIALS");
+  const invalid = new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
   if (!user) {
     await burnTime(password);
     throw invalid;
