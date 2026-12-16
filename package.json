@@ -14,7 +14,10 @@
     "seed:superadmin": "node --env-file=.env scripts/seed-superadmin.js",
     "seed": "node --env-file=.env scripts/seed.js seed",
     "seed:reset": "node --env-file=.env scripts/seed.js reset",
-    "seed:remove": "node --env-file=.env scripts/seed.js remove"
+    "seed:remove": "node --env-file=.env scripts/seed.js remove",
+    "pretest": "node test/helpers/prepare-mongo.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:unit": "node --test \"test/unit/*.test.js\""
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -27,5 +30,9 @@
     "mongoose": "^9.13.5",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.0.0",
+    "supertest": "^7.3.2"
   }
 }
