@@ -5,8 +5,11 @@ import { POTENTIAL_EFFECTS, RECOMMENDATION_STATUSES, RISK_TREATMENTS, keysOf } f
 import { resolveCompanyId } from "../lib/companyScope.js";
 import { HttpError } from "../lib/HttpError.js";
 import { evaluateRecommendation, evaluateScenario } from "../lib/riskMath.js";
+import { incidentAmounts } from "../lib/incidentMath.js";
 import { hasRole } from "../lib/roles.js";
+import { createNumbered } from "../lib/sequence.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
+import { Incident } from "../models/Incident.js";
 import { RiskScenario, toPublicScenario } from "../models/RiskScenario.js";
 import { toPublicStrategy } from "../models/StrategySettings.js";
 import { User } from "../models/User.js";
@@ -68,12 +71,40 @@ async function companyPeople(companyId) {
   return users.map((u) => ({ id: String(u._id), name: u.name, active: u.active }));
 }
 
-function withResults(strategy, scenario) {
+/**
+ * Linked incidents per scenario: how many, total incurred loss of claims, and the
+ * average loss per year since the first linked incident (like "Annual Incident Loss" in the old app).
+ */
+async function incidentSummaries(companyId, scenarioIds = null) {
+  const filter = { company: companyId, scenario: scenarioIds ? { $in: scenarioIds } : { $ne: null } };
+  const incidents = await Incident.find(filter).select("scenario type paidLoss lossReserves insurer retainedLoss gain dateIncurred");
+  const thisYear = new Date().getUTCFullYear();
+  const byScenario = new Map();
+  for (const i of incidents) {
+    const key = String(i.scenario);
+    const s = byScenario.get(key) ?? { count: 0, incurredLoss: 0, gain: 0, firstYear: thisYear };
+    const a = incidentAmounts(i);
+    s.count += 1;
+    s.incurredLoss += a.incurredLoss;
+    s.gain += a.gain;
+    s.firstYear = Math.min(s.firstYear, new Date(i.dateIncurred).getUTCFullYear());
+    byScenario.set(key, s);
+  }
+  for (const s of byScenario.values()) {
+    s.annualIncidentLoss = s.incurredLoss / Math.max(1, thisYear - s.firstYear + 1);
+  }
+  return byScenario;
+}
+
+const NO_INCIDENTS = { count: 0, incurredLoss: 0, gain: 0, annualIncidentLoss: 0, firstYear: null };
+
+function withResults(strategy, scenario, incidents = NO_INCIDENTS) {
   const pub = toPublicScenario(scenario);
   const results = evaluateScenario(strategy, pub);
   return {
     ...pub,
     ...results,
+    incidents,
     recommendations: pub.recommendations.map((r) => ({
       ...r,
       ...evaluateRecommendation(strategy, results.expectedAnnualLoss, r),
@@ -136,30 +167,21 @@ async function findScenario(req, companyId) {
   return scenario;
 }
 
-/** Creates with the next running number, retrying if two people save at the same moment. */
-async function createWithRef(fields) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const last = await RiskScenario.findOne({ company: fields.company }).sort({ ref: -1 }).select("ref");
-    try {
-      return await RiskScenario.create({ ...fields, ref: (last?.ref ?? 0) + 1 });
-    } catch (err) {
-      if (err?.code !== 11000) throw err;
-    }
-  }
-  throw new HttpError(409, "Couldn't number the scenario. Please try again.", "CONFLICT");
-}
-
 /* ---------- handlers ---------- */
 
 // GET /api/scenarios — everything the Assessment page needs in one call
 export async function listScenarios(req, res) {
   const { companyId, strategy } = await context(req);
-  const [scenarios, people] = await Promise.all([
+  const [scenarios, people, incidents] = await Promise.all([
     RiskScenario.find({ company: companyId }).sort({ ref: -1 }).limit(MAX_SCENARIOS),
     companyPeople(companyId),
+    incidentSummaries(companyId),
   ]);
   res.json({
-    scenarios: scenarios.map((s) => ({ ...withResults(strategy, s), canDelete: Boolean(canDelete(req.user, s)) })),
+    scenarios: scenarios.map((s) => ({
+      ...withResults(strategy, s, incidents.get(String(s._id))),
+      canDelete: Boolean(canDelete(req.user, s)),
+    })),
     strategy,
     people,
     canEdit: hasRole(req.user.role, "user"),
@@ -170,7 +192,10 @@ export async function listScenarios(req, res) {
 export async function getScenario(req, res) {
   const { companyId, strategy } = await context(req);
   const scenario = await findScenario(req, companyId);
-  res.json({ scenario: { ...withResults(strategy, scenario), canDelete: Boolean(canDelete(req.user, scenario)) } });
+  const incidents = await incidentSummaries(companyId, [scenario._id]);
+  res.json({
+    scenario: { ...withResults(strategy, scenario, incidents.get(String(scenario._id))), canDelete: Boolean(canDelete(req.user, scenario)) },
+  });
 }
 
 // POST /api/scenarios
@@ -179,7 +204,7 @@ export async function createScenario(req, res) {
   const { companyId, strategy } = await context(req);
   await validateRefs(input, strategy, companyId);
 
-  const scenario = await createWithRef({
+  const scenario = await createNumbered(RiskScenario, {
     ...toFields(input),
     company: companyId,
     createdBy: req.user._id,
@@ -197,7 +222,10 @@ export async function updateScenario(req, res) {
 
   scenario.set({ ...toFields(input, scenario.recommendations), updatedBy: req.user._id });
   await scenario.save();
-  res.json({ scenario: { ...withResults(strategy, scenario), canDelete: Boolean(canDelete(req.user, scenario)) } });
+  const incidents = await incidentSummaries(companyId, [scenario._id]);
+  res.json({
+    scenario: { ...withResults(strategy, scenario, incidents.get(String(scenario._id))), canDelete: Boolean(canDelete(req.user, scenario)) },
+  });
 }
 
 // POST /api/scenarios/:id/duplicate
@@ -206,7 +234,7 @@ export async function duplicateScenario(req, res) {
   const source = await findScenario(req, companyId);
   const { _id, ref, createdAt, updatedAt, __v, recommendations, ...fields } = source.toObject();
 
-  const copy = await createWithRef({
+  const copy = await createNumbered(RiskScenario, {
     ...fields,
     recommendations: recommendations.map(({ _id: rid, createdAt: c, updatedAt: u, ...r }) => r),
     createdBy: req.user._id,
@@ -223,5 +251,7 @@ export async function deleteScenario(req, res) {
     throw new HttpError(403, "Only admins or the person who created it can delete this scenario", "FORBIDDEN");
   }
   await scenario.deleteOne();
+  // Incidents stay, but no longer point at the deleted scenario
+  await Incident.updateMany({ company: companyId, scenario: scenario._id }, { $set: { scenario: null } });
   res.json({ ok: true });
 }

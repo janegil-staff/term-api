@@ -30,3 +30,14 @@ export const RISK_TREATMENTS = [
 ];
 
 export const keysOf = (list) => list.map((x) => x.key);
+
+export const INCIDENT_TYPES = [
+  { key: "claim", label: "Claim" },
+  { key: "near_miss", label: "Near miss" },
+  { key: "success", label: "Success" },
+];
+
+export const INCIDENT_STATUSES = [
+  { key: "open", label: "Open" },
+  { key: "closed", label: "Closed" },
+];
