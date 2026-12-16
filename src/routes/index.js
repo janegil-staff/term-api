@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import analyticsRoutes from "./analytics.routes.js";
 import authRoutes from "./auth.routes.js";
 import companyRoutes from "./companies.routes.js";
+import companySetupRoutes from "./company.routes.js";
 import financingRoutes from "./financing.routes.js";
 import reportRoutes from "./reports.routes.js";
 import incidentRoutes from "./incidents.routes.js";
@@ -20,6 +21,7 @@ router.get("/health", (req, res) => {
 router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
 router.use("/companies", companyRoutes);
+router.use("/company", companySetupRoutes);
 router.use("/strategy", strategyRoutes);
 router.use("/scenarios", scenarioRoutes);
 router.use("/incidents", incidentRoutes);

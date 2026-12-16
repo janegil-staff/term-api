@@ -3,10 +3,12 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { INCIDENT_STATUSES, INCIDENT_TYPES, keysOf } from "../lib/assessmentOptions.js";
 import { resolveCompanyId } from "../lib/companyScope.js";
+import { checkLocations, loadStructure } from "../lib/companyStructure.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { createNumbered } from "../lib/sequence.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
+import { Insurer } from "../models/CompanyStructure.js";
 import { Incident, toPublicIncident } from "../models/Incident.js";
 import { RiskScenario, formatRef } from "../models/RiskScenario.js";
 import { toPublicStrategy } from "../models/StrategySettings.js";
@@ -28,6 +30,7 @@ const incidentSchema = z.object({
   dateReported: isoDate,
   exposure: z.string().nullable().optional(),
   scenario: objectId.nullable().optional(),
+  locations: z.array(objectId).max(500).default([]),
   description: text,
   causes: text,
   controlSystems: text,
@@ -35,6 +38,7 @@ const incidentSchema = z.object({
   consequence: text,
   paidLoss: money,
   lossReserves: money,
+  insurerId: objectId.nullable().optional(),
   insurer: z.string().trim().max(200).default(""),
   retainedLoss: money,
   gain: money,
@@ -69,9 +73,13 @@ async function toFields(input, companyId, existing = null) {
   if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId }))) fail("The owner must belong to the company");
   if (input.scenario && !(await RiskScenario.exists({ _id: input.scenario, company: companyId }))) fail("That risk scenario wasn't found");
 
+  if (input.insurerId && !(await Insurer.exists({ _id: input.insurerId, company: companyId }))) fail("That insurer wasn't found");
+  const locations = await checkLocations(input.locations, companyId);
+
   const isClaim = input.type === "claim";
+  const insured = Boolean(input.insurerId || input.insurer);
   const incurred = input.paidLoss + input.lossReserves;
-  if (isClaim && input.insurer && input.retainedLoss > incurred) fail("Retained loss can't be more than the incurred loss");
+  if (isClaim && insured && input.retainedLoss > incurred) fail("Retained loss can't be more than the incurred loss");
 
   const status = isClaim ? input.status : "closed";
   const wasClosed = existing?.status === "closed" && existing?.type === "claim";
@@ -81,14 +89,16 @@ async function toFields(input, companyId, existing = null) {
     owner: input.owner ?? null,
     exposure: input.exposure || null,
     scenario: input.scenario ?? null,
+    locations,
     controlQuality: input.controlQuality || null,
     dateIncurred: toDate(input.dateIncurred),
     dateReported: toDate(input.dateReported),
     // Keep only the amounts that apply to the type
     paidLoss: isClaim ? input.paidLoss : 0,
     lossReserves: isClaim ? input.lossReserves : 0,
-    insurer: isClaim ? input.insurer : "",
-    retainedLoss: isClaim && input.insurer ? input.retainedLoss : 0,
+    insurerId: isClaim ? input.insurerId ?? null : null,
+    insurer: isClaim && !input.insurerId ? input.insurer : "",
+    retainedLoss: isClaim && insured ? input.retainedLoss : 0,
     gain: input.type === "success" ? input.gain : 0,
     closedAt: isClaim && status === "closed" ? (wasClosed ? existing.closedAt : new Date()) : null,
   };
@@ -102,17 +112,25 @@ const respondOne = (req, res, incident, status = 200) =>
 // GET /api/incidents — incidents plus what the page needs to show and edit them
 export async function listIncidents(req, res) {
   const companyId = await resolveCompanyId(req);
-  const [settings, incidents, users, scenarios] = await Promise.all([
+  const [settings, incidents, users, scenarios, structure] = await Promise.all([
     loadStrategySettings(companyId),
     Incident.find({ company: companyId }).sort({ dateIncurred: -1, ref: -1 }).limit(MAX_INCIDENTS),
     User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 }),
-    RiskScenario.find({ company: companyId }).select("ref description exposure").sort({ ref: -1 }),
+    RiskScenario.find({ company: companyId }).select("ref description exposure locations").sort({ ref: -1 }),
+    loadStructure(companyId),
   ]);
   res.json({
     incidents: incidents.map((i) => ({ ...toPublicIncident(i), canDelete: Boolean(canDelete(req.user, i)) })),
     strategy: toPublicStrategy(settings),
     people: users.map((u) => ({ id: String(u._id), name: u.name, active: u.active })),
-    scenarios: scenarios.map((s) => ({ id: String(s._id), refLabel: formatRef(s.ref), description: s.description, exposure: s.exposure })),
+    scenarios: scenarios.map((s) => ({
+      id: String(s._id),
+      refLabel: formatRef(s.ref),
+      description: s.description,
+      exposure: s.exposure,
+      locations: (s.locations ?? []).map(String),
+    })),
+    structure,
     canEdit: hasRole(req.user.role, "user"),
   });
 }

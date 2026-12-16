@@ -1,6 +1,7 @@
 // src/controllers/financingController.js
 import { z } from "zod";
 import { resolveCompanyId } from "../lib/companyScope.js";
+import { loadStructure } from "../lib/companyStructure.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
@@ -45,12 +46,13 @@ function respond(req, res, settings) {
 // GET /api/financing — settings plus the claims and scenarios the page calculates from
 export async function getFinancing(req, res) {
   const companyId = await resolveCompanyId(req);
-  const [settings, strategy, claims, scenarios, users] = await Promise.all([
+  const [settings, strategy, claims, scenarios, users, structure] = await Promise.all([
     loadSettings(companyId),
     loadStrategySettings(companyId),
     Incident.find({ company: companyId, type: "claim" }).sort({ dateIncurred: 1 }),
     RiskScenario.find({ company: companyId }).sort({ ref: -1 }),
     User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 }),
+    loadStructure(companyId),
   ]);
   const pubStrategy = toPublicStrategy(strategy);
   res.json({
@@ -63,6 +65,7 @@ export async function getFinancing(req, res) {
       description: s.description,
       exposure: s.exposure,
       owner: s.owner ? String(s.owner) : null,
+      locations: (s.locations ?? []).map(String),
       lossEstimate: s.lossEstimate,
       netIncomeLoss: s.netIncomeLoss,
       probability: s.probability,
@@ -76,6 +79,7 @@ export async function getFinancing(req, res) {
       })),
     })),
     people: users.map((u) => ({ id: String(u._id), name: u.name, active: u.active })),
+    structure,
     canEdit: hasRole(req.user.role, "admin"),
   });
 }

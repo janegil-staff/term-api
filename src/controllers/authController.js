@@ -52,7 +52,7 @@ export async function login(req, res) {
   const id = identifier.toLowerCase();
   const user = await User.findOne({ $or: [{ username: id }, { email: id }] })
     .select("+passwordHash")
-    .populate("company", "name active");
+    .populate("company", "name active currency");
 
   const invalid = new HttpError(401, "Invalid username or password", "INVALID_CREDENTIALS");
   if (!user) {

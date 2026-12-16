@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { POTENTIAL_EFFECTS, RECOMMENDATION_STATUSES, RISK_TREATMENTS, keysOf } from "../lib/assessmentOptions.js";
 import { resolveCompanyId } from "../lib/companyScope.js";
+import { checkLocations, loadStructure } from "../lib/companyStructure.js";
 import { HttpError } from "../lib/HttpError.js";
 import { evaluateRecommendation, evaluateScenario } from "../lib/riskMath.js";
 import { incidentAmounts } from "../lib/incidentMath.js";
@@ -44,6 +45,7 @@ const recommendationSchema = z.object({
 const scenarioSchema = z.object({
   owner: objectId.nullable().optional(),
   exposure: z.string(),
+  locations: z.array(objectId).max(500).default([]),
   description: text,
   causes: text,
   currentControl: text,
@@ -79,7 +81,7 @@ async function companyPeople(companyId) {
  */
 async function incidentSummaries(companyId, scenarioIds = null) {
   const filter = { company: companyId, scenario: scenarioIds ? { $in: scenarioIds } : { $ne: null } };
-  const incidents = await Incident.find(filter).select("scenario type paidLoss lossReserves insurer retainedLoss gain dateIncurred");
+  const incidents = await Incident.find(filter).select("scenario type paidLoss lossReserves insurer insurerId retainedLoss gain dateIncurred");
   const thisYear = new Date().getUTCFullYear();
   const byScenario = new Map();
   for (const i of incidents) {
@@ -174,10 +176,11 @@ async function findScenario(req, companyId) {
 // GET /api/scenarios — everything the Assessment page needs in one call
 export async function listScenarios(req, res) {
   const { companyId, strategy } = await context(req);
-  const [scenarios, people, incidents] = await Promise.all([
+  const [scenarios, people, incidents, structure] = await Promise.all([
     RiskScenario.find({ company: companyId }).sort({ ref: -1 }).limit(MAX_SCENARIOS),
     companyPeople(companyId),
     incidentSummaries(companyId),
+    loadStructure(companyId),
   ]);
   res.json({
     scenarios: scenarios.map((s) => ({
@@ -186,6 +189,7 @@ export async function listScenarios(req, res) {
     })),
     strategy,
     people,
+    structure,
     canEdit: hasRole(req.user.role, "user"),
   });
 }
@@ -205,6 +209,7 @@ export async function createScenario(req, res) {
   const input = scenarioSchema.parse(req.body ?? {});
   const { companyId, strategy } = await context(req);
   await validateRefs(input, strategy, companyId);
+  input.locations = await checkLocations(input.locations, companyId);
 
   const scenario = await createNumbered(RiskScenario, {
     ...toFields(input),
@@ -221,6 +226,7 @@ export async function updateScenario(req, res) {
   const { companyId, strategy } = await context(req);
   const scenario = await findScenario(req, companyId);
   await validateRefs(input, strategy, companyId);
+  input.locations = await checkLocations(input.locations, companyId);
 
   scenario.set({ ...toFields(input, scenario.recommendations), updatedBy: req.user._id });
   await scenario.save();

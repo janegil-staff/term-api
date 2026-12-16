@@ -23,7 +23,7 @@ export function authenticate({ allowMfaPending = false } = {}) {
     const session = await verifySession(readToken(req));
     if (!session) throw new HttpError(401, "Not authenticated", "UNAUTHENTICATED");
 
-    const user = await User.findById(session.sub).populate("company", "name maxUsers active");
+    const user = await User.findById(session.sub).populate("company", "name maxUsers active currency");
     const companyDisabled = user?.role !== "superadmin" && user?.company?.active === false;
     if (!user || !user.active || companyDisabled || user.tokenVersion !== session.tv) {
       throw new HttpError(401, "Your session has ended. Please sign in again.", "UNAUTHENTICATED");

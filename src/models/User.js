@@ -60,7 +60,7 @@ export function emptyTwoFactor() {
 
 export function toPublicUser(u) {
   const company = u.company && typeof u.company === "object" && "name" in u.company
-    ? { id: String(u.company._id), name: u.company.name }
+    ? { id: String(u.company._id), name: u.company.name, currency: u.company.currency ?? "NOK" }
     : u.company
       ? { id: String(u.company), name: null }
       : null;

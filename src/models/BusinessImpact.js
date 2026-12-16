@@ -19,8 +19,9 @@ const businessImpactSchema = new mongoose.Schema(
     ref: { type: Number, required: true }, // shown as BI-0001
     owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     exposure: { type: String, required: true },
+    locations: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Location" }], default: [] }, // empty = typed basis
     description: { type: String, default: "", maxlength: 5000 },
-    // Until locations move over from the old app, the basis is entered per analysis
+    // Used when no locations are chosen; otherwise the locations' gross profit is used
     monthlyGrossProfit: { type: Number, min: 0, default: 0 },
     factors: { type: [factorSchema], default: [] },
     scenario: { type: mongoose.Schema.Types.ObjectId, ref: "RiskScenario", default: null },
@@ -36,13 +37,15 @@ export const BusinessImpact = mongoose.models.BusinessImpact || mongoose.model("
 
 export const formatBiaRef = (ref) => `BI-${String(ref).padStart(4, "0")}`;
 
-export function toPublicBia(b) {
+/** `locations` = the company's public location list, used for the gross profit basis. */
+export function toPublicBia(b, locations = []) {
   const base = {
     id: String(b._id),
     ref: b.ref,
     refLabel: formatBiaRef(b.ref),
     owner: b.owner ? String(b.owner) : null,
     exposure: b.exposure,
+    locations: (b.locations ?? []).map(String),
     description: b.description,
     monthlyGrossProfit: b.monthlyGrossProfit,
     factors: b.factors.map((f) => ({ name: f.name, beginMonth: f.beginMonth, endMonth: f.endMonth, reducedLevel: f.reducedLevel, extraCost: f.extraCost })),
@@ -51,5 +54,5 @@ export function toPublicBia(b) {
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
   };
-  return { ...base, ...biaResults(base) };
+  return { ...base, ...biaResults(base, locations) };
 }

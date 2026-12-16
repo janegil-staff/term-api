@@ -17,6 +17,7 @@ export function incidentAmounts(i) {
     return { incurredLoss: 0, retainedLoss: 0, transferredLoss: 0, gain: 0, net: 0 };
   }
   const incurredLoss = num(i.paidLoss) + num(i.lossReserves);
-  const retainedLoss = i.insurer ? Math.min(num(i.retainedLoss), incurredLoss) : incurredLoss;
+  const insured = Boolean(i.insurerId || i.insurer);
+  const retainedLoss = insured ? Math.min(num(i.retainedLoss), incurredLoss) : incurredLoss;
   return { incurredLoss, retainedLoss, transferredLoss: incurredLoss - retainedLoss, gain: 0, net: -incurredLoss };
 }

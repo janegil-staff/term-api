@@ -17,6 +17,7 @@ const incidentSchema = new mongoose.Schema(
     dateReported: { type: Date, required: true },
     exposure: { type: String, default: null }, // StrategySettings.exposures[].key
     scenario: { type: mongoose.Schema.Types.ObjectId, ref: "RiskScenario", default: null, index: true },
+    locations: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Location" }], default: [] }, // empty = all locations
 
     description: { type: String, default: "", maxlength: 5000 },
     causes: { type: String, default: "", maxlength: 5000 },
@@ -27,7 +28,8 @@ const incidentSchema = new mongoose.Schema(
     // Claims
     paidLoss: money,
     lossReserves: money,
-    insurer: { type: String, default: "", trim: true, maxlength: 200 }, // empty = no insurer/transferee
+    insurerId: { type: mongoose.Schema.Types.ObjectId, ref: "Insurer", default: null }, // from Company → Insurers
+    insurer: { type: String, default: "", trim: true, maxlength: 200 }, // typed name (before the insurer list existed)
     retainedLoss: money, // only used when there is an insurer
     // Successes
     gain: money,
@@ -62,6 +64,7 @@ export function toPublicIncident(i) {
     year: i.dateIncurred ? new Date(i.dateIncurred).getUTCFullYear() : null,
     exposure: i.exposure,
     scenario: idOf(i.scenario),
+    locations: (i.locations ?? []).map(String),
     description: i.description,
     causes: i.causes,
     controlSystems: i.controlSystems,
@@ -69,6 +72,7 @@ export function toPublicIncident(i) {
     consequence: i.consequence,
     paidLoss: i.paidLoss,
     lossReserves: i.lossReserves,
+    insurerId: idOf(i.insurerId),
     insurer: i.insurer,
     gain: i.gain,
     closedAt: i.closedAt,

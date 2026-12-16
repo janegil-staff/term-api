@@ -34,6 +34,7 @@ const riskScenarioSchema = new mongoose.Schema(
     ref: { type: Number, required: true }, // running number per company, shown as RS-0001
     owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     exposure: { type: String, required: true }, // StrategySettings.exposures[].key
+    locations: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Location" }], default: [] }, // empty = all locations
 
     description: { type: String, default: "", maxlength: 5000 },
     causes: { type: String, default: "", maxlength: 5000 },
@@ -73,6 +74,7 @@ export function toPublicScenario(s) {
     refLabel: formatRef(s.ref),
     owner: idOf(s.owner),
     exposure: s.exposure,
+    locations: (s.locations ?? []).map(String),
     description: s.description,
     causes: s.causes,
     currentControl: s.currentControl,
