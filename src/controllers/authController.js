@@ -88,7 +88,8 @@ export async function login(req, res) {
 export async function logout(req, res) {
   if (req.body?.everywhere === true) {
     const session = await verifySession(req.cookies?.[SESSION_COOKIE]);
-    if (session) await User.updateOne({ _id: session.sub, tokenVersion: session.tv }, { $inc: { tokenVersion: 1 } });
+    // The guest account is shared, so one guest can't sign out the others
+    if (session) await User.updateOne({ _id: session.sub, tokenVersion: session.tv, guest: { $ne: true } }, { $inc: { tokenVersion: 1 } });
   }
   clearAuthCookies(res);
   res.json({ ok: true });

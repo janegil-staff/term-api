@@ -29,6 +29,8 @@ const userSchema = new mongoose.Schema(
       locations: [{ type: mongoose.Schema.Types.ObjectId, ref: "Location" }],
     },
     active: { type: Boolean, default: true },
+    // The shared read-only account behind "Continue as guest" (sample company only)
+    guest: { type: Boolean, default: false },
     failedLogins: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
     tokenVersion: { type: Number, default: 0 }, // bump to sign out all sessions
@@ -86,6 +88,7 @@ export function toPublicUser(u) {
     company,
     locationAccess: { all: u.locationAccess?.all ?? true, locations: (u.locationAccess?.locations ?? []).map(String) },
     active: u.active,
+    guest: Boolean(u.guest),
     locked: Boolean(u.lockUntil && u.lockUntil > new Date()),
     twoFactorEnabled: Boolean(u.twoFactor?.enabled),
     recoveryCodesRemaining: u.twoFactor?.recoveryCodeHashes?.length ?? 0,

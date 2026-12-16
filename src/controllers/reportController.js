@@ -62,7 +62,7 @@ export async function listReports(req, res) {
   const companyId = await resolveCompanyId(req);
   const [reports, users] = await Promise.all([
     Report.find({ company: companyId }).sort({ ref: -1 }),
-    User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 }),
+    User.find({ company: companyId, role: { $ne: "superadmin" }, guest: { $ne: true } }).select("name active").sort({ name: 1 }),
   ]);
   res.json({
     reports: reports.map((r) => ({ ...toPublicReport(r, { withBlocks: false }), canDelete: Boolean(canDelete(req.user, r)) })),
@@ -76,7 +76,7 @@ export async function listReports(req, res) {
 export async function getReport(req, res) {
   const companyId = await resolveCompanyId(req);
   const report = await findReport(req, companyId);
-  const users = await User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 });
+  const users = await User.find({ company: companyId, role: { $ne: "superadmin" }, guest: { $ne: true } }).select("name active").sort({ name: 1 });
   res.json({
     report: { ...toPublicReport(report), canDelete: Boolean(canDelete(req.user, report)) },
     people: users.map((u) => ({ id: String(u._id), name: u.name, active: u.active })),
@@ -106,7 +106,7 @@ export async function updateReport(req, res) {
   const input = updateSchema.parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const report = await findReport(req, companyId);
-  if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId }))) {
+  if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId, guest: { $ne: true } }))) {
     throw new HttpError(400, "The owner must belong to the company", "VALIDATION");
   }
   report.set({ ...input, owner: input.owner ?? null, updatedBy: req.user._id });

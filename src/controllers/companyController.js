@@ -13,7 +13,7 @@ const companySchema = z.object({
 
 async function withUsage(companies) {
   const counts = await User.aggregate([
-    { $match: { company: { $in: companies.map((c) => c._id) }, active: true, role: { $ne: "superadmin" } } },
+    { $match: { company: { $in: companies.map((c) => c._id) }, active: true, role: { $ne: "superadmin" }, guest: { $ne: true } } },
     { $group: { _id: "$company", n: { $sum: 1 } } },
   ]);
   const byId = new Map(counts.map((c) => [String(c._id), c.n]));
@@ -42,7 +42,7 @@ export async function updateCompany(req, res) {
   if (!company) throw new HttpError(404, "Company not found", "NOT_FOUND");
 
   if (input.maxUsers !== undefined) {
-    const used = await User.countDocuments({ company: company._id, active: true, role: { $ne: "superadmin" } });
+    const used = await User.countDocuments({ company: company._id, active: true, role: { $ne: "superadmin" }, guest: { $ne: true } });
     if (input.maxUsers < used) {
       throw new HttpError(409, `${used} users are active — disable some before lowering the limit`, "LICENSE_IN_USE");
     }

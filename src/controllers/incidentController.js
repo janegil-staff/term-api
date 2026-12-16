@@ -70,7 +70,7 @@ async function toFields(input, companyId, existing = null) {
   if (input.exposure && !strategy.exposures.some((e) => e.key === input.exposure)) fail("Choose a valid risk exposure");
   if (input.controlQuality && !strategy.controlQualities.some((q) => q.key === input.controlQuality)) fail("Choose a valid quality of control");
 
-  if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId }))) fail("The owner must belong to the company");
+  if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId, guest: { $ne: true } }))) fail("The owner must belong to the company");
   if (input.scenario && !(await RiskScenario.exists({ _id: input.scenario, company: companyId }))) fail("That risk scenario wasn't found");
 
   if (input.insurerId && !(await Insurer.exists({ _id: input.insurerId, company: companyId }))) fail("That insurer wasn't found");
@@ -115,7 +115,7 @@ export async function listIncidents(req, res) {
   const [settings, incidents, users, scenarios, structure] = await Promise.all([
     loadStrategySettings(companyId),
     Incident.find({ company: companyId }).sort({ dateIncurred: -1, ref: -1 }).limit(MAX_INCIDENTS),
-    User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 }),
+    User.find({ company: companyId, role: { $ne: "superadmin" }, guest: { $ne: true } }).select("name active").sort({ name: 1 }),
     RiskScenario.find({ company: companyId }).select("ref description exposure locations").sort({ ref: -1 }),
     loadStructure(companyId),
   ]);

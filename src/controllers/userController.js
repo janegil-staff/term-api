@@ -54,7 +54,7 @@ const isSelf = (a, b) => String(a._id) === String(b._id);
 async function assertLicenseAvailable(companyId, excludeUserId) {
   const company = await Company.findById(companyId);
   if (!company) throw new HttpError(400, "Company not found", "COMPANY_NOT_FOUND");
-  const filter = { company: company._id, active: true, role: { $ne: "superadmin" } };
+  const filter = { company: company._id, active: true, role: { $ne: "superadmin" }, guest: { $ne: true } };
   if (excludeUserId) filter._id = { $ne: excludeUserId };
   const used = await User.countDocuments(filter);
   if (used >= company.maxUsers) {
@@ -92,7 +92,7 @@ async function licenseSummary(companyId) {
   if (!companyId) return null;
   const company = await Company.findById(companyId);
   if (!company) return null;
-  const used = await User.countDocuments({ company: company._id, active: true, role: { $ne: "superadmin" } });
+  const used = await User.countDocuments({ company: company._id, active: true, role: { $ne: "superadmin" }, guest: { $ne: true } });
   return { company: company.name, used, max: company.maxUsers, available: Math.max(0, company.maxUsers - used) };
 }
 
@@ -169,6 +169,9 @@ export async function updateUser(req, res) {
   const self = isSelf(actor, target);
 
   assertCanManage(actor, target);
+  if (target.guest && Object.keys(input).some((k) => k !== "active")) {
+    throw new HttpError(400, "The guest account can only be turned on or off", "GUEST_ACCOUNT");
+  }
   if (self && (input.role !== undefined || input.active !== undefined || input.companyId !== undefined)) {
     throw new HttpError(400, "You can't change your own role, status or company", "SELF_EDIT");
   }
@@ -199,6 +202,7 @@ export async function updateUser(req, res) {
   const nextActive = input.active ?? target.active;
   const needsLicense =
     nextRole !== "superadmin" &&
+    !target.guest && // the guest account doesn't use a license
     nextActive &&
     (!target.active || target.role === "superadmin" || nextCompany !== currentCompany);
   if (needsLicense) await assertLicenseAvailable(nextCompany, target._id);
@@ -260,6 +264,7 @@ export async function resendInvite(req, res) {
   const target = await loadVisibleUser(actor, req.params.id);
   assertCanManage(actor, target);
   if (isSelf(actor, target)) throw new HttpError(400, "You already have a password", "SELF_EDIT");
+  if (target.guest) throw new HttpError(400, "The guest account doesn't use invitations", "GUEST_ACCOUNT");
   if (!target.invite?.expiresAt) {
     throw new HttpError(409, `${target.name} has already chosen a password`, "NO_INVITE");
   }

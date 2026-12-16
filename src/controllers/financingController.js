@@ -51,7 +51,7 @@ export async function getFinancing(req, res) {
     loadStrategySettings(companyId),
     Incident.find({ company: companyId, type: "claim" }).sort({ dateIncurred: 1 }),
     RiskScenario.find({ company: companyId }).sort({ ref: -1 }),
-    User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 }),
+    User.find({ company: companyId, role: { $ne: "superadmin" }, guest: { $ne: true } }).select("name active").sort({ name: 1 }),
     loadStructure(companyId),
   ]);
   const pubStrategy = toPublicStrategy(strategy);

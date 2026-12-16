@@ -69,7 +69,7 @@ async function context(req) {
 }
 
 async function companyPeople(companyId) {
-  const users = await User.find({ company: companyId, role: { $ne: "superadmin" } })
+  const users = await User.find({ company: companyId, role: { $ne: "superadmin" }, guest: { $ne: true } })
     .select("name active")
     .sort({ name: 1 });
   return users.map((u) => ({ id: String(u._id), name: u.name, active: u.active }));
@@ -137,7 +137,7 @@ async function validateRefs(input, strategy, companyId) {
 
   const people = new Set([input.owner, ...input.recommendations.map((r) => r.responsible)].filter(Boolean));
   if (people.size) {
-    const found = await User.countDocuments({ _id: { $in: [...people] }, company: companyId });
+    const found = await User.countDocuments({ _id: { $in: [...people] }, company: companyId, guest: { $ne: true } });
     if (found !== people.size) fail("Owners and responsible people must belong to the company");
   }
 }

@@ -67,7 +67,7 @@ export async function getAnalytics(req, res) {
     BusinessImpact.find({ company: companyId }).sort({ ref: -1 }),
     ScenarioCorrelation.find({ company: companyId }).sort({ name: 1 }),
     RiskScenario.find({ company: companyId }).sort({ ref: -1 }),
-    User.find({ company: companyId, role: { $ne: "superadmin" } }).select("name active").sort({ name: 1 }),
+    User.find({ company: companyId, role: { $ne: "superadmin" }, guest: { $ne: true } }).select("name active").sort({ name: 1 }),
     loadStructure(companyId),
   ]);
   const pub = toPublicStrategy(strategy);
@@ -105,7 +105,7 @@ async function biaFields(input, companyId) {
   const strategy = toPublicStrategy(await loadStrategySettings(companyId));
   if (!strategy.exposures.some((e) => e.key === input.exposure)) fail("Choose a risk exposure");
   if (input.factors.some((f) => f.endMonth <= f.beginMonth)) fail("Each factor must end after it begins");
-  if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId }))) fail("The owner must belong to the company");
+  if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId, guest: { $ne: true } }))) fail("The owner must belong to the company");
   return { ...input, owner: input.owner ?? null, locations: await checkLocations(input.locations, companyId) };
 }
 
