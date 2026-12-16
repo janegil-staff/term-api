@@ -40,6 +40,12 @@ const userSchema = new mongoose.Schema(
       expiresAt: { type: Date, default: null },
       sentAt: { type: Date, default: null },
     },
+    // "Forgot password?": a one-time link valid for an hour. Only the token's hash is stored.
+    passwordReset: {
+      tokenHash: { type: String, default: null, select: false },
+      expiresAt: { type: Date, default: null },
+      sentAt: { type: Date, default: null },
+    },
     lastSeenAt: { type: Date, default: null },
   },
   { timestamps: true }

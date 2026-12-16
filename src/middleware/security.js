@@ -47,11 +47,15 @@ export function originCheck(req, res, next) {
 
 const keyGenerator = (req) => ipKeyGenerator(req.clientIp || req.ip || "unknown");
 
+// Tests send many requests from one address; they turn limits on only to test them (TEST_RATE_LIMITS=1)
+const skip = () => env.nodeEnv === "test" && process.env.TEST_RATE_LIMITS !== "1";
+
 /** Brute-force protection on the sign-in steps (per visitor IP; accounts also lock after 5 failures). */
 export const authLimiter = rateLimit({
   windowMs: 15 * 60_000,
   limit: 30,
   keyGenerator,
+  skip,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many sign-in attempts. Try again in a few minutes.", code: "RATE_LIMITED" },
@@ -61,6 +65,7 @@ export const apiLimiter = rateLimit({
   windowMs: 60_000,
   limit: 300,
   keyGenerator,
+  skip,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many requests", code: "RATE_LIMITED" },
@@ -71,6 +76,7 @@ export const sampleDataLimiter = rateLimit({
   windowMs: 15 * 60_000,
   limit: 10,
   keyGenerator,
+  skip,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many sample data changes. Try again in a few minutes.", code: "RATE_LIMITED" },

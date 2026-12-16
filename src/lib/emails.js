@@ -59,3 +59,31 @@ export function welcomeEmail({ name, invitedBy, company, signInUrl, email }) {
     text: [...paragraphs.map(strip), "", `Sign in: ${signInUrl}`, "", footer].join("\n"),
   };
 }
+
+/** "Forgot password?": a one-time link to choose a new password. */
+export function passwordResetEmail({ name, link, minutes }) {
+  const paragraphs = [
+    `Hi ${esc(name)},`,
+    "Someone asked to reset the password for your TERM account. If it was you, choose a new password below.",
+  ];
+  const footer = `The link works once and expires in ${minutes} minutes. If you didn't ask for this, you can ignore this email — your password hasn't changed.`;
+  return {
+    subject: "Reset your TERM password",
+    html: layout({ heading: "Reset your password", paragraphs, button: { href: link, label: "Choose a new password" }, footer }),
+    text: [...paragraphs.map(strip), "", `Choose a new password: ${link}`, "", strip(footer)].join("\n"),
+  };
+}
+
+/** Sent after the password was changed with a reset link. */
+export function passwordChangedEmail({ name, email, signInUrl }) {
+  const paragraphs = [
+    `Hi ${esc(name)},`,
+    `The password for your TERM account (${esc(email)}) was just changed, and you were signed out on all devices.`,
+    "If this wasn't you, contact your TERM administrator straight away.",
+  ];
+  return {
+    subject: "Your TERM password was changed",
+    html: layout({ heading: "Password changed", paragraphs, button: { href: signInUrl, label: "Sign in to TERM" } }),
+    text: [...paragraphs.map(strip), "", `Sign in: ${signInUrl}`].join("\n"),
+  };
+}
