@@ -5,6 +5,7 @@ import {
   deleteUser,
   getUser,
   listUsers,
+  resendInvite,
   resetUserTwoFactor,
   updateUser,
 } from "../controllers/userController.js";
@@ -20,5 +21,6 @@ router.get("/:id", getUser);
 router.patch("/:id", updateUser);
 router.delete("/:id", deleteUser);
 router.post("/:id/reset-2fa", resetUserTwoFactor);
+router.post("/:id/invite", resendInvite);
 
 export default router;

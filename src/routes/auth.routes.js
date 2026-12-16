@@ -1,6 +1,7 @@
 // src/routes/auth.routes.js
 import { Router } from "express";
 import { changePassword, login, logout, me } from "../controllers/authController.js";
+import { acceptInvite, checkInvite } from "../controllers/inviteController.js";
 import { disable, enable, regenerateRecoveryCodes, setup, verifyLogin } from "../controllers/twoFactorController.js";
 import { authenticate } from "../middleware/auth.js";
 import { authLimiter } from "../middleware/security.js";
@@ -10,6 +11,8 @@ const signedIn = authenticate();
 const signedInSetup = authenticate({ allowMfaPending: true }); // reachable before required 2FA is set up
 
 router.post("/login", authLimiter, login);
+router.post("/invite/check", authLimiter, checkInvite);
+router.post("/invite/accept", authLimiter, acceptInvite);
 router.post("/logout", logout);
 router.get("/me", signedInSetup, me);
 router.post("/password", signedIn, changePassword);

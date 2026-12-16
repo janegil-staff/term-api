@@ -9,6 +9,7 @@ import { Company } from "../models/Company.js";
 import { User, emptyTwoFactor, toPublicUser } from "../models/User.js";
 import { BCRYPT_ROUNDS, passwordSchema } from "./authController.js";
 import { uniqueUsernameFor } from "../lib/usernames.js";
+import { clearInvite, newInvite, sendAccountEmail, unusablePasswordHash } from "../lib/invites.js";
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), "Invalid id");
 const username = z
@@ -28,7 +29,7 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(200),
   username: username.optional(), // made from the email when left out
   email: z.email().trim().toLowerCase().max(254),
-  password: passwordSchema,
+  password: passwordSchema.optional(), // left out: the user gets an invitation to choose one
   role: z.enum(ROLES),
   companyId: objectId.optional(),
   locationAccess: locationAccessSchema.optional(),
@@ -136,17 +137,22 @@ export async function createUser(req, res) {
     await assertLicenseAvailable(companyId);
   }
 
-  const user = await User.create({
+  const user = new User({
     name: input.name,
     username: input.username ?? (await uniqueUsernameFor(input.email)),
     email: input.email,
-    passwordHash: await bcrypt.hash(input.password, BCRYPT_ROUNDS),
+    passwordHash: input.password ? await bcrypt.hash(input.password, BCRYPT_ROUNDS) : await unusablePasswordHash(),
     role: input.role,
     company: companyId,
     locationAccess: input.locationAccess ?? { all: true, locations: [] },
   });
+  const token = input.password ? null : newInvite(user);
+  await user.save();
   await user.populate("company", "name");
-  res.status(201).json({ user: toPublicUser(user) });
+
+  // The user is created either way; the page says if the email couldn't be sent
+  const email = await sendAccountEmail(user, { token, invitedBy: actor });
+  res.status(201).json({ user: toPublicUser(user), email });
 }
 
 // GET /api/users/:id
@@ -204,6 +210,7 @@ export async function updateUser(req, res) {
   if (input.locationAccess !== undefined) target.locationAccess = input.locationAccess;
   if (input.password !== undefined) {
     target.passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    clearInvite(target); // a password chosen by the admin replaces a pending invitation
     signOut = true;
   }
   target.role = nextRole;
@@ -245,4 +252,19 @@ export async function resetUserTwoFactor(req, res) {
   target.failedLogins = 0;
   await target.save();
   res.json({ user: toPublicUser(target) });
+}
+
+// POST /api/users/:id/invite — sends a new invitation link (the old one stops working)
+export async function resendInvite(req, res) {
+  const actor = req.user;
+  const target = await loadVisibleUser(actor, req.params.id);
+  assertCanManage(actor, target);
+  if (isSelf(actor, target)) throw new HttpError(400, "You already have a password", "SELF_EDIT");
+  if (!target.invite?.expiresAt) {
+    throw new HttpError(409, `${target.name} has already chosen a password`, "NO_INVITE");
+  }
+  const token = newInvite(target);
+  await target.save();
+  const email = await sendAccountEmail(target, { token, invitedBy: actor });
+  res.json({ user: toPublicUser(target), email });
 }

@@ -34,6 +34,12 @@ const userSchema = new mongoose.Schema(
     tokenVersion: { type: Number, default: 0 }, // bump to sign out all sessions
     twoFactor: { type: twoFactorSchema, default: () => ({}) },
     lastLoginAt: { type: Date, default: null },
+    // Invitation: a one-time link to choose a password. Only the token's hash is stored.
+    invite: {
+      tokenHash: { type: String, default: null, select: false },
+      expiresAt: { type: Date, default: null },
+      sentAt: { type: Date, default: null },
+    },
     lastSeenAt: { type: Date, default: null },
   },
   { timestamps: true }
@@ -78,6 +84,9 @@ export function toPublicUser(u) {
     twoFactorEnabled: Boolean(u.twoFactor?.enabled),
     recoveryCodesRemaining: u.twoFactor?.recoveryCodeHashes?.length ?? 0,
     lastLoginAt: u.lastLoginAt,
+    invitePending: Boolean(u.invite?.expiresAt),
+    inviteSentAt: u.invite?.sentAt ?? null,
+    inviteExpired: Boolean(u.invite?.expiresAt && u.invite.expiresAt < new Date()),
     lastSeenAt: u.lastSeenAt,
     createdAt: u.createdAt,
   };

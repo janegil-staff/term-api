@@ -11,6 +11,11 @@ export const env = {
   // Shared with term-web. When set, only requests forwarded by term-web are accepted.
   proxySecret: process.env.PROXY_SECRET || null,
   trustProxy: process.env.TRUST_PROXY ?? "loopback, linklocal, uniquelocal",
+  // Email (Resend). Without RESEND_API_KEY emails are only logged.
+  resendApiKey: process.env.RESEND_API_KEY || null,
+  mailFrom: process.env.MAIL_FROM || "TERM <onboarding@resend.dev>",
+  // The web app's address, used for links in emails, e.g. https://term-web-one.vercel.app
+  appUrl: (process.env.APP_URL || list(process.env.CORS_ORIGINS ?? "http://localhost:3000")[0] || "http://localhost:3000").replace(/\/$/, ""),
 };
 
 export function assertEnv() {
