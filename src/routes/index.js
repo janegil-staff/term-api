@@ -1,6 +1,7 @@
 // src/routes/index.js
 import { Router } from "express";
 import mongoose from "mongoose";
+import analyticsRoutes from "./analytics.routes.js";
 import authRoutes from "./auth.routes.js";
 import companyRoutes from "./companies.routes.js";
 import financingRoutes from "./financing.routes.js";
@@ -22,5 +23,6 @@ router.use("/strategy", strategyRoutes);
 router.use("/scenarios", scenarioRoutes);
 router.use("/incidents", incidentRoutes);
 router.use("/financing", financingRoutes);
+router.use("/analytics", analyticsRoutes);
 
 export default router;

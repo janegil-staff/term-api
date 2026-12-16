@@ -9,8 +9,10 @@ import { incidentAmounts } from "../lib/incidentMath.js";
 import { hasRole } from "../lib/roles.js";
 import { createNumbered } from "../lib/sequence.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
+import { BusinessImpact } from "../models/BusinessImpact.js";
 import { Incident } from "../models/Incident.js";
 import { RiskScenario, toPublicScenario } from "../models/RiskScenario.js";
+import { ScenarioCorrelation } from "../models/ScenarioCorrelation.js";
 import { toPublicStrategy } from "../models/StrategySettings.js";
 import { User } from "../models/User.js";
 
@@ -251,7 +253,12 @@ export async function deleteScenario(req, res) {
     throw new HttpError(403, "Only admins or the person who created it can delete this scenario", "FORBIDDEN");
   }
   await scenario.deleteOne();
-  // Incidents stay, but no longer point at the deleted scenario
-  await Incident.updateMany({ company: companyId, scenario: scenario._id }, { $set: { scenario: null } });
+  // Incidents and business impact analyses stay, but no longer point at the deleted scenario;
+  // correlations need both scenarios, so they go
+  await Promise.all([
+    Incident.updateMany({ company: companyId, scenario: scenario._id }, { $set: { scenario: null } }),
+    BusinessImpact.updateMany({ company: companyId, scenario: scenario._id }, { $set: { scenario: null } }),
+    ScenarioCorrelation.deleteMany({ company: companyId, $or: [{ scenarioA: scenario._id }, { scenarioB: scenario._id }] }),
+  ]);
   res.json({ ok: true });
 }
