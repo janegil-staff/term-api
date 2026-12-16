@@ -3,6 +3,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import authRoutes from "./auth.routes.js";
 import companyRoutes from "./companies.routes.js";
+import strategyRoutes from "./strategy.routes.js";
 import userRoutes from "./users.routes.js";
 
 const router = Router();
@@ -14,5 +15,6 @@ router.get("/health", (req, res) => {
 router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
 router.use("/companies", companyRoutes);
+router.use("/strategy", strategyRoutes);
 
 export default router;

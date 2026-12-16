@@ -5,7 +5,7 @@ import express from "express";
 import helmet from "helmet";
 import { env } from "./config/env.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
-import { apiLimiter, originCheck } from "./middleware/security.js";
+import { apiLimiter, originCheck, proxyGate } from "./middleware/security.js";
 import routes from "./routes/index.js";
 
 export function createApp() {
@@ -28,7 +28,7 @@ export function createApp() {
     next();
   });
 
-  app.use("/api", apiLimiter, originCheck, routes);
+  app.use("/api", proxyGate, apiLimiter, originCheck, routes);
 
   app.use(notFound);
   app.use(errorHandler);

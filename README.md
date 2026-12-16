@@ -61,3 +61,21 @@ scripts/seed-superadmin.js
 | GET / POST | `/companies` · PATCH `/companies/:id` | superadmin |
 
 Errors are always `{ error, code, fields? }`.
+
+## Deploy (DigitalOcean App Platform)
+
+The app spec is in `.do/app.yaml` (Frankfurt, smallest instance, health check on `/api/health`, auto-deploy on push to `main`).
+
+1. Commit `package-lock.json` (the buildpack then runs `npm ci`) and push to `janegil-staff/term-api`.
+2. Create the app, either:
+   - `doctl apps create --spec .do/app.yaml`, or
+   - Control panel → **Create App** → GitHub → `term-api`, then **Edit app spec** and paste `.do/app.yaml`.
+3. Fill in the secrets on the `api` component: `MONGODB_URI`, `AUTH_SECRET`, `TWOFA_ENCRYPTION_KEY`, `PROXY_SECRET`.
+   Set `CORS_ORIGINS` to your Vercel URL(s).
+4. MongoDB: Atlas or DigitalOcean Managed MongoDB. Allow the app's outbound traffic. For a DO database, add the app under **Trusted sources**.
+5. Seed the first superadmin from your machine, pointing at the production database:
+   `MONGODB_URI="<prod uri>" SEED_PASSWORD="<strong password>" node scripts/seed-superadmin.js jan jan@example.com "Jan Egil" --company "Test Company"`
+
+In production the API only accepts requests that carry `PROXY_SECRET`, which term-web adds, so the public
+`*.ondigitalocean.app` URL only answers `/api/health`. term-web also sends the visitor's IP, so rate limits apply per visitor
+and not to Vercel's servers as a whole.

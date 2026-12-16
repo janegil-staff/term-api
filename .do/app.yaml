@@ -1,0 +1,54 @@
+# .do/app.yaml — DigitalOcean App Platform spec for term-api
+# Create:  doctl apps create --spec .do/app.yaml
+# Update:  doctl apps update <app-id> --spec .do/app.yaml
+# The Node buildpack installs dependencies itself (npm ci when package-lock.json is committed).
+# Secrets are left empty here; fill them in under Settings → App-Level / Component env vars
+# (they are encrypted once saved). Don't commit real values.
+name: term-api
+region: fra
+
+services:
+  - name: api
+    github:
+      repo: janegil-staff/term-api
+      branch: main
+      deploy_on_push: true
+    environment_slug: node-js
+    run_command: npm start
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    health_check:
+      http_path: /api/health
+      initial_delay_seconds: 10
+      period_seconds: 15
+    envs:
+      - key: NODE_ENV
+        value: production
+        scope: RUN_AND_BUILD_TIME
+      - key: PORT
+        value: "8080"
+        scope: RUN_TIME
+      - key: TOTP_ISSUER
+        value: TERM
+        scope: RUN_TIME
+      # Your Vercel URL(s), comma-separated, e.g. https://term-web.vercel.app,https://new.term.swissnor.com
+      - key: CORS_ORIGINS
+        value: https://term-web.vercel.app
+        scope: RUN_TIME
+      - key: MONGODB_URI
+        type: SECRET
+        scope: RUN_TIME
+      - key: AUTH_SECRET
+        type: SECRET
+        scope: RUN_TIME
+      - key: TWOFA_ENCRYPTION_KEY
+        type: SECRET
+        scope: RUN_TIME
+      - key: PROXY_SECRET
+        type: SECRET
+        scope: RUN_TIME
+
+alerts:
+  - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED
