@@ -3,6 +3,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import authRoutes from "./auth.routes.js";
 import companyRoutes from "./companies.routes.js";
+import financingRoutes from "./financing.routes.js";
 import incidentRoutes from "./incidents.routes.js";
 import scenarioRoutes from "./scenarios.routes.js";
 import strategyRoutes from "./strategy.routes.js";
@@ -20,5 +21,6 @@ router.use("/companies", companyRoutes);
 router.use("/strategy", strategyRoutes);
 router.use("/scenarios", scenarioRoutes);
 router.use("/incidents", incidentRoutes);
+router.use("/financing", financingRoutes);
 
 export default router;
