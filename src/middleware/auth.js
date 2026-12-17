@@ -29,7 +29,7 @@ export function authenticate({ allowMfaPending = false } = {}) {
       throw new HttpError(401, "Your session has ended. Please sign in again.", "UNAUTHENTICATED");
     }
 
-    if (!allowMfaPending && mfaSetupRequired(user.role, session.mfa)) {
+    if (!allowMfaPending && mfaSetupRequired(user.role, session.mfa, { guest: user.guest })) {
       throw new HttpError(403, "Two-factor authentication must be set up first", "MFA_SETUP_REQUIRED");
     }
 

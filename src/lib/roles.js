@@ -17,8 +17,8 @@ export const ROLE_LABELS = {
   readonly: "Read only",
 };
 
-/** Roles that must have two-factor authentication before they can use the app. */
-export const MFA_REQUIRED_ROLES = ["superadmin", "admin"];
+/** Roles that must have two-factor authentication before they can use the app — every role. */
+export const MFA_REQUIRED_ROLES = ["superadmin", "admin", "user", "readonly"];
 
 export function isRole(value) {
   return typeof value === "string" && ROLES.includes(value);
@@ -38,7 +38,10 @@ export function mfaRequired(role) {
   return MFA_REQUIRED_ROLES.includes(role);
 }
 
-/** True when the session belongs to a role that needs 2FA but hasn't passed it. */
-export function mfaSetupRequired(role, sessionMfa) {
-  return mfaRequired(role) && !sessionMfa;
+/**
+ * True when the session belongs to a role that needs 2FA but hasn't passed it.
+ * The shared read-only guest account is exempt: it has no password and can't set up 2FA.
+ */
+export function mfaSetupRequired(role, sessionMfa, { guest = false } = {}) {
+  return !guest && mfaRequired(role) && !sessionMfa;
 }

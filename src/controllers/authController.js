@@ -81,7 +81,7 @@ export async function login(req, res) {
 
   await markLoggedIn(user);
   await issueSession(res, user, { mfa: false });
-  res.json({ user: toPublicUser(user), mfaSetupRequired: mfaSetupRequired(user.role, false) });
+  res.json({ user: toPublicUser(user), mfaSetupRequired: mfaSetupRequired(user.role, false, { guest: user.guest }) });
 }
 
 // POST /api/auth/logout   body: { everywhere?: true } signs out all devices
@@ -99,7 +99,7 @@ export async function logout(req, res) {
 export async function me(req, res) {
   res.json({
     user: toPublicUser(req.user),
-    mfaSetupRequired: mfaSetupRequired(req.user.role, req.session.mfa),
+    mfaSetupRequired: mfaSetupRequired(req.user.role, req.session.mfa, { guest: req.user.guest }),
   });
 }
 

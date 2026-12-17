@@ -22,8 +22,8 @@ describe("sign in with email", () => {
     const agent = request.agent(t.app);
     const res = await login(agent, { email: "kari@acme.no", password: PASSWORD }).expect(200);
     assert.equal(res.body.user.email, "kari@acme.no");
-    assert.equal(res.body.mfaSetupRequired, false);
-    await agent.get("/api/scenarios").expect(200);
+    assert.equal(res.body.mfaSetupRequired, true); // every role needs 2FA now
+    await agent.get("/api/auth/me").expect(200);
   });
 
   test("email is case-insensitive and trimmed", async () => {
@@ -96,6 +96,15 @@ describe("sessions", () => {
 });
 
 describe("two-factor authentication", () => {
+  test("regular users without 2FA must set it up too", async () => {
+    await t.user({ role: "user", company: await t.company(), email: "kari@acme.no" });
+    const agent = request.agent(t.app);
+    const res = await login(agent, { email: "kari@acme.no", password: PASSWORD }).expect(200);
+    assert.equal(res.body.mfaSetupRequired, true);
+    const blocked = await agent.get("/api/scenarios").expect(403);
+    assert.equal(blocked.body.code, "MFA_SETUP_REQUIRED");
+  });
+
   test("admins without 2FA must set it up before using the app", async () => {
     await t.user({ role: "admin", company: await t.company(), email: "boss@acme.no" });
     const agent = request.agent(t.app);

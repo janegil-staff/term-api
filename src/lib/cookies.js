@@ -23,6 +23,7 @@ export async function issueSession(res, user, { mfa }) {
     role: user.role,
     mfa: Boolean(mfa),
     tv: user.tokenVersion,
+    guest: Boolean(user.guest),
   });
   res.cookie(SESSION_COOKIE, token, { ...baseCookie(), maxAge: SESSION_TTL_SECONDS * 1000 });
   res.clearCookie(PENDING_COOKIE, baseCookie());

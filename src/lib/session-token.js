@@ -18,8 +18,8 @@ function secretKey() {
 /**
  * @param {{ sub: string, role: string, mfa: boolean, tv: number }} claims
  */
-export async function signSession({ sub, role, mfa, tv }) {
-  return new SignJWT({ typ: "session", role, mfa, tv })
+export async function signSession({ sub, role, mfa, tv, guest = false }) {
+  return new SignJWT({ typ: "session", role, mfa, tv, ...(guest ? { guest: true } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(sub)
     .setIssuedAt()
