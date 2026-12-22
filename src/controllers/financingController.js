@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { resolveCompanyId } from "../lib/companyScope.js";
 import { loadStructure } from "../lib/companyStructure.js";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
@@ -37,6 +38,14 @@ async function loadSettings(companyId) {
     { $setOnInsert: { company: companyId } },
     { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
   );
+}
+
+/** Saves the changed fields and adds them to the history. */
+async function save(req, settings, fields, { title, note }) {
+  const before = toPublicFinancing(settings);
+  settings.set({ ...fields, updatedBy: req.user._id });
+  await settings.save();
+  await recordHistory(req, { companyId: settings.company, type: "financing", title, note, before, after: toPublicFinancing(settings) });
 }
 
 function respond(req, res, settings) {
@@ -89,9 +98,7 @@ export async function updateDeductibles(req, res) {
   const { deductibles } = deductiblesSchema.parse(req.body ?? {});
   const unique = [...new Set(deductibles)].sort((a, b) => b - a);
   const settings = await loadSettings(await resolveCompanyId(req));
-  settings.deductibles = unique;
-  settings.updatedBy = req.user._id;
-  await settings.save();
+  await save(req, settings, { deductibles: unique }, { title: "Deductibles" });
   respond(req, res, settings);
 }
 
@@ -112,17 +119,13 @@ export async function updateLossFactors(req, res) {
   }
 
   const settings = await loadSettings(companyId);
-  settings.lossFactors = lossFactors.sort((a, b) => a.year - b.year);
-  settings.updatedBy = req.user._id;
-  await settings.save();
+  await save(req, settings, { lossFactors: lossFactors.sort((a, b) => a.year - b.year) }, { title: "Loss factors" });
   respond(req, res, settings);
 }
 
 // POST /api/financing/loss-factors/reset
 export async function resetLossFactors(req, res) {
   const settings = await loadSettings(await resolveCompanyId(req));
-  settings.lossFactors = defaultLossFactors();
-  settings.updatedBy = req.user._id;
-  await settings.save();
+  await save(req, settings, { lossFactors: defaultLossFactors() }, { title: "Loss factors", note: "Reset to the defaults" });
   respond(req, res, settings);
 }

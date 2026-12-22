@@ -1,6 +1,7 @@
 // src/controllers/strategyController.js
 import { z } from "zod";
 import { resolveCompanyId } from "../lib/companyScope.js";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { strategyDefaults } from "../lib/strategyDefaults.js";
@@ -137,9 +138,13 @@ function checkAxis(list, what) {
   }
 }
 
-async function save(req, settings) {
+const SECTION_TITLES = { matrix: "Risk matrix", riskLevels: "Risk levels", exposures: "Risk exposures", controlQualities: "Control quality" };
+
+/** Saves and adds the difference from `before` (toPublicStrategy, taken before the change) to the history. */
+async function save(req, settings, before, section, note) {
   settings.updatedBy = req.user._id;
   await settings.save();
+  await recordHistory(req, { companyId: settings.company, type: "strategy", title: SECTION_TITLES[section], note, before, after: toPublicStrategy(settings) });
   return settings;
 }
 
@@ -155,6 +160,7 @@ export async function updateMatrix(req, res) {
   const input = matrixSchema.parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const settings = await loadSettings(companyId);
+  const before = toPublicStrategy(settings);
   const levelKeys = new Set(settings.riskLevels.map((l) => l.key));
 
   const oldProbabilities = settings.probabilities.map((p) => p.toObject());
@@ -191,35 +197,38 @@ export async function updateMatrix(req, res) {
   settings.matrix = input.matrix;
   settings.toleranceLevel = input.toleranceLevel;
 
-  respond(req, res, await save(req, settings));
+  respond(req, res, await save(req, settings, before, "matrix"));
 }
 
 // PUT /api/strategy/risk-levels
 export async function updateRiskLevels(req, res) {
   const { riskLevels } = riskLevelsSchema.parse(req.body ?? {});
   const settings = await loadSettings(await resolveCompanyId(req));
+  const before = toPublicStrategy(settings);
   assertSameKeys(settings.riskLevels, riskLevels, "risk level");
   settings.riskLevels = riskLevels;
-  respond(req, res, await save(req, settings));
+  respond(req, res, await save(req, settings, before, "riskLevels"));
 }
 
 // PUT /api/strategy/exposures
 export async function updateExposures(req, res) {
   const { exposures } = exposuresSchema.parse(req.body ?? {});
   const settings = await loadSettings(await resolveCompanyId(req));
+  const before = toPublicStrategy(settings);
   assertSameKeys(settings.exposures, exposures, "risk exposure");
   const cols = settings.severities.length;
   if (exposures.some((e) => e.definitions.length !== cols)) {
     throw new HttpError(400, `Each exposure needs ${cols} severity definitions`, "VALIDATION");
   }
   settings.exposures = exposures;
-  respond(req, res, await save(req, settings));
+  respond(req, res, await save(req, settings, before, "exposures"));
 }
 
 // POST /api/strategy/exposures  { name, definitions? }
 export async function addExposure(req, res) {
   const input = newExposureSchema.parse(req.body ?? {});
   const settings = await loadSettings(await resolveCompanyId(req));
+  const before = toPublicStrategy(settings);
   const cols = settings.severities.length;
   if (input.definitions.length > cols) {
     throw new HttpError(400, `An exposure has ${cols} severity definitions`, "VALIDATION");
@@ -231,13 +240,14 @@ export async function addExposure(req, res) {
   const definitions = Array.from({ length: cols }, (_, i) => input.definitions[i] ?? "");
   settings.exposures = [...settings.exposures.map((e) => e.toObject()), { key, name: input.name, definitions }].sort(byName);
   res.status(201);
-  respond(req, res, await save(req, settings));
+  respond(req, res, await save(req, settings, before, "exposures"));
 }
 
 // DELETE /api/strategy/exposures/:key — only when nothing uses it
 export async function deleteExposure(req, res) {
   const companyId = await resolveCompanyId(req);
   const settings = await loadSettings(companyId);
+  const before = toPublicStrategy(settings);
   const { key } = req.params;
   const exposure = settings.exposures.find((e) => e.key === key);
   if (!exposure) throw new HttpError(404, "That risk exposure no longer exists. Reload the page.", "NOT_FOUND");
@@ -261,7 +271,7 @@ export async function deleteExposure(req, res) {
   }
 
   settings.exposures = settings.exposures.filter((e) => e.key !== key);
-  await save(req, settings);
+  await save(req, settings, before, "exposures");
   // Drop its loss development factors so Financing doesn't keep an unknown key
   await FinancingSettings.updateOne({ company: companyId }, { $unset: { [`lossFactors.$[].developmentFactors.${key}`]: "" } });
   respond(req, res, settings);
@@ -271,9 +281,10 @@ export async function deleteExposure(req, res) {
 export async function updateControlQualities(req, res) {
   const { controlQualities } = controlsSchema.parse(req.body ?? {});
   const settings = await loadSettings(await resolveCompanyId(req));
+  const before = toPublicStrategy(settings);
   assertSameKeys(settings.controlQualities, controlQualities, "control quality");
   settings.controlQualities = controlQualities;
-  respond(req, res, await save(req, settings));
+  respond(req, res, await save(req, settings, before, "controlQualities"));
 }
 
 // POST /api/strategy/reset  { section }
@@ -281,6 +292,7 @@ export async function resetSection(req, res) {
   const { section } = z.object({ section: z.enum(SECTIONS) }).parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const settings = await loadSettings(companyId);
+  const before = toPublicStrategy(settings);
   const defaults = strategyDefaults();
 
   if (section === "matrix") {
@@ -302,5 +314,5 @@ export async function resetSection(req, res) {
   } else {
     settings[section] = defaults[section];
   }
-  respond(req, res, await save(req, settings));
+  respond(req, res, await save(req, settings, before, section, "Reset to the defaults"));
 }

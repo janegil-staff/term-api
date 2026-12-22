@@ -6,6 +6,7 @@ import authRoutes from "./auth.routes.js";
 import companyRoutes from "./companies.routes.js";
 import companySetupRoutes from "./company.routes.js";
 import financingRoutes from "./financing.routes.js";
+import historyRoutes from "./history.routes.js";
 import reportRoutes from "./reports.routes.js";
 import sampleCompanyRoutes from "./sampleCompany.routes.js";
 import incidentRoutes from "./incidents.routes.js";
@@ -29,6 +30,7 @@ router.use("/incidents", incidentRoutes);
 router.use("/financing", financingRoutes);
 router.use("/analytics", analyticsRoutes);
 router.use("/reports", reportRoutes);
+router.use("/history", historyRoutes);
 router.use("/sample-company", sampleCompanyRoutes);
 
 export default router;

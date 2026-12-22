@@ -2,6 +2,7 @@
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { z } from "zod";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { ROLES, canManageRole } from "../lib/roles.js";
 import { companyIdOf } from "../middleware/auth.js";
@@ -149,6 +150,7 @@ export async function createUser(req, res) {
   const token = input.password ? null : newInvite(user);
   await user.save();
   await user.populate("company", "name");
+  await recordHistory(req, { companyId, type: "user", after: toPublicUser(user) });
 
   // The user is created either way; the page says if the email couldn't be sent
   const email = await sendAccountEmail(user, { token, invitedBy: actor });
@@ -179,6 +181,7 @@ export async function updateUser(req, res) {
     throw new HttpError(403, "Only a superadmin can move users between companies", "FORBIDDEN");
   }
 
+  const before = toPublicUser(target);
   let signOut = false;
   const nextRole = input.role ?? target.role;
 
@@ -228,7 +231,16 @@ export async function updateUser(req, res) {
 
   await target.save();
   await target.populate("company", "name");
-  res.json({ user: toPublicUser(target) });
+  const after = toPublicUser(target);
+  if (nextCompany === currentCompany) {
+    const note = input.password === undefined ? "" : "Password changed";
+    await recordHistory(req, { companyId: currentCompany, type: "user", before, after, note });
+  } else {
+    // Each company only sees its own side of a move
+    await recordHistory(req, { companyId: currentCompany, type: "user", before, note: "Moved out of the company" });
+    await recordHistory(req, { companyId: nextCompany, type: "user", after, note: "Moved into the company" });
+  }
+  res.json({ user: after });
 }
 
 // DELETE /api/users/:id
@@ -239,6 +251,7 @@ export async function deleteUser(req, res) {
   assertCanManage(actor, target);
   await assertNotLastSuperadmin(target);
   await target.deleteOne();
+  await recordHistory(req, { companyId: companyIdOf(target), type: "user", before: toPublicUser(target) });
   res.json({ ok: true });
 }
 
@@ -250,11 +263,13 @@ export async function resetUserTwoFactor(req, res) {
     throw new HttpError(400, "Use your security page to change your own 2FA", "SELF_EDIT");
   }
   assertCanManage(actor, target);
+  const before = toPublicUser(target);
   target.twoFactor = emptyTwoFactor();
   target.tokenVersion += 1;
   target.lockUntil = null;
   target.failedLogins = 0;
   await target.save();
+  await recordHistory(req, { companyId: companyIdOf(target), type: "user", before, after: toPublicUser(target), note: "Two-factor authentication was reset" });
   res.json({ user: toPublicUser(target) });
 }
 
@@ -270,6 +285,8 @@ export async function resendInvite(req, res) {
   }
   const token = newInvite(target);
   await target.save();
+  const pub = toPublicUser(target);
+  await recordHistory(req, { companyId: companyIdOf(target), type: "user", before: pub, after: pub, note: "A new invitation was made" });
   const email = await sendAccountEmail(target, { token, invitedBy: actor });
   res.json({ user: toPublicUser(target), email });
 }

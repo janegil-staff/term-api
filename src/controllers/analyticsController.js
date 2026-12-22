@@ -3,12 +3,13 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { resolveCompanyId } from "../lib/companyScope.js";
 import { checkLocations, loadStructure } from "../lib/companyStructure.js";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { createNumbered } from "../lib/sequence.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
 import { BusinessImpact, toPublicBia } from "../models/BusinessImpact.js";
-import { RiskScenario, formatRef } from "../models/RiskScenario.js";
+import { RiskScenario, formatRef, toPublicScenario } from "../models/RiskScenario.js";
 import { ScenarioCorrelation, toPublicCorrelation } from "../models/ScenarioCorrelation.js";
 import { toPublicStrategy } from "../models/StrategySettings.js";
 import { User } from "../models/User.js";
@@ -109,6 +110,8 @@ async function biaFields(input, companyId) {
   return { ...input, owner: input.owner ?? null, locations: await checkLocations(input.locations, companyId) };
 }
 
+const recordBia = (req, companyId, before, doc) => recordHistory(req, { companyId, type: "bia", before, after: doc && toPublicBia(doc) });
+
 async function sendBia(req, res, doc, status = 200) {
   const { locations } = await loadStructure(doc.company);
   res.status(status).json({ bia: { ...toPublicBia(doc, locations), canDelete: Boolean(canDelete(req.user, doc)) } });
@@ -124,6 +127,7 @@ export async function createBia(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordBia(req, companyId, null, bia);
   await sendBia(req, res, bia, 201);
 }
 
@@ -132,8 +136,10 @@ export async function updateBia(req, res) {
   const input = biaSchema.parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const bia = await findIn(BusinessImpact, req, companyId, "Business impact analysis");
+  const before = toPublicBia(bia);
   bia.set({ ...(await biaFields(input, companyId)), updatedBy: req.user._id });
   await bia.save();
+  await recordBia(req, companyId, before, bia);
   await sendBia(req, res, bia);
 }
 
@@ -143,6 +149,7 @@ export async function deleteBia(req, res) {
   const bia = await findIn(BusinessImpact, req, companyId, "Business impact analysis");
   if (!canDelete(req.user, bia)) fail("Only admins or the person who created it can delete this analysis", 403, "FORBIDDEN");
   await bia.deleteOne();
+  await recordBia(req, companyId, toPublicBia(bia), null);
   res.json({ ok: true });
 }
 
@@ -169,9 +176,12 @@ export async function createScenarioFromBia(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordHistory(req, { companyId, type: "scenario", after: toPublicScenario(scenario), note: `Created from ${results.refLabel}` });
+  const before = toPublicBia(bia);
   bia.scenario = scenario._id;
   bia.updatedBy = req.user._id;
   await bia.save();
+  await recordBia(req, companyId, before, bia);
   res.status(201).json({
     bia: { ...toPublicBia(bia, locations), canDelete: Boolean(canDelete(req.user, bia)) },
     scenario: { id: String(scenario._id), refLabel: formatRef(scenario.ref) },
@@ -195,6 +205,7 @@ export async function createCorrelation(req, res) {
   const input = correlationSchema.parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const doc = await ScenarioCorrelation.create({ ...(await correlationFields(input, companyId)), company: companyId, createdBy: req.user._id });
+  await recordHistory(req, { companyId, type: "correlation", after: toPublicCorrelation(doc) });
   sendCorrelation(req, res, doc, 201);
 }
 
@@ -203,8 +214,10 @@ export async function updateCorrelation(req, res) {
   const input = correlationSchema.parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const doc = await findIn(ScenarioCorrelation, req, companyId, "Correlation");
+  const before = toPublicCorrelation(doc);
   doc.set(await correlationFields(input, companyId));
   await doc.save();
+  await recordHistory(req, { companyId, type: "correlation", before, after: toPublicCorrelation(doc) });
   sendCorrelation(req, res, doc);
 }
 
@@ -214,5 +227,6 @@ export async function deleteCorrelation(req, res) {
   const doc = await findIn(ScenarioCorrelation, req, companyId, "Correlation");
   if (!canDelete(req.user, doc)) fail("Only admins or the person who created it can delete this correlation", 403, "FORBIDDEN");
   await doc.deleteOne();
+  await recordHistory(req, { companyId, type: "correlation", before: toPublicCorrelation(doc) });
   res.json({ ok: true });
 }

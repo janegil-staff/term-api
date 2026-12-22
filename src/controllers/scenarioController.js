@@ -4,6 +4,7 @@ import { z } from "zod";
 import { POTENTIAL_EFFECTS, RECOMMENDATION_STATUSES, RISK_TREATMENTS, keysOf } from "../lib/assessmentOptions.js";
 import { resolveCompanyId } from "../lib/companyScope.js";
 import { checkLocations, loadStructure } from "../lib/companyStructure.js";
+import { affected, recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { evaluateRecommendation, evaluateScenario } from "../lib/riskMath.js";
 import { incidentAmounts } from "../lib/incidentMath.js";
@@ -12,7 +13,7 @@ import { createNumbered } from "../lib/sequence.js";
 import { loadStrategySettings } from "../lib/strategyStore.js";
 import { BusinessImpact } from "../models/BusinessImpact.js";
 import { Incident } from "../models/Incident.js";
-import { RiskScenario, toPublicScenario } from "../models/RiskScenario.js";
+import { RiskScenario, formatRef, toPublicScenario } from "../models/RiskScenario.js";
 import { ScenarioCorrelation } from "../models/ScenarioCorrelation.js";
 import { toPublicStrategy } from "../models/StrategySettings.js";
 import { User } from "../models/User.js";
@@ -217,6 +218,7 @@ export async function createScenario(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordHistory(req, { companyId, type: "scenario", after: toPublicScenario(scenario) });
   res.status(201).json({ scenario: { ...withResults(strategy, scenario), canDelete: true } });
 }
 
@@ -228,8 +230,10 @@ export async function updateScenario(req, res) {
   await validateRefs(input, strategy, companyId);
   input.locations = await checkLocations(input.locations, companyId);
 
+  const before = toPublicScenario(scenario);
   scenario.set({ ...toFields(input, scenario.recommendations), updatedBy: req.user._id });
   await scenario.save();
+  await recordHistory(req, { companyId, type: "scenario", before, after: toPublicScenario(scenario) });
   const incidents = await incidentSummaries(companyId, [scenario._id]);
   res.json({
     scenario: { ...withResults(strategy, scenario, incidents.get(String(scenario._id))), canDelete: Boolean(canDelete(req.user, scenario)) },
@@ -248,6 +252,7 @@ export async function duplicateScenario(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordHistory(req, { companyId, type: "scenario", after: toPublicScenario(copy), note: `Copied from ${formatRef(ref)}` });
   res.status(201).json({ scenario: { ...withResults(strategy, copy), canDelete: true } });
 }
 
@@ -261,10 +266,16 @@ export async function deleteScenario(req, res) {
   await scenario.deleteOne();
   // Incidents and business impact analyses stay, but no longer point at the deleted scenario;
   // correlations need both scenarios, so they go
-  await Promise.all([
+  const [incidents, bias, correlations] = await Promise.all([
     Incident.updateMany({ company: companyId, scenario: scenario._id }, { $set: { scenario: null } }),
     BusinessImpact.updateMany({ company: companyId, scenario: scenario._id }, { $set: { scenario: null } }),
     ScenarioCorrelation.deleteMany({ company: companyId, $or: [{ scenarioA: scenario._id }, { scenarioB: scenario._id }] }),
   ]);
+  const note = affected("Also unlinked or removed", [
+    [incidents.modifiedCount, "incident", "incidents"],
+    [bias.modifiedCount, "business impact analysis", "business impact analyses"],
+    [correlations.deletedCount, "correlation", "correlations"],
+  ]);
+  await recordHistory(req, { companyId, type: "scenario", before: toPublicScenario(scenario), note });
   res.json({ ok: true });
 }

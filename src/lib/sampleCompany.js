@@ -16,6 +16,7 @@ import { BusinessImpact } from "../models/BusinessImpact.js";
 import { Company } from "../models/Company.js";
 import { STRUCTURE_MODELS } from "../models/CompanyStructure.js";
 import { FinancingSettings } from "../models/FinancingSettings.js";
+import { HistoryEntry } from "../models/HistoryEntry.js";
 import { Incident } from "../models/Incident.js";
 import { Report } from "../models/Report.js";
 import { RiskScenario } from "../models/RiskScenario.js";
@@ -29,7 +30,7 @@ export { DEFAULT_COMPANY_NAME } from "./sampleData.js";
 
 const COMPANY_MODELS = [
   RiskScenario, Incident, BusinessImpact, ScenarioCorrelation, Report,
-  FinancingSettings, StrategySettings, ...Object.values(STRUCTURE_MODELS),
+  FinancingSettings, StrategySettings, ...Object.values(STRUCTURE_MODELS), HistoryEntry,
 ];
 
 /** Runs a controller as `user` and returns what it would have sent as JSON. */

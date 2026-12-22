@@ -2,11 +2,12 @@
 import mongoose from "mongoose";
 import { z } from "zod";
 import { resolveCompanyId } from "../lib/companyScope.js";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { BLOCK_TYPES, CHARTS, REPORT_TEMPLATES, templateBlocks } from "../lib/reportTemplates.js";
 import { hasRole } from "../lib/roles.js";
 import { createNumbered } from "../lib/sequence.js";
-import { Report, toPublicReport } from "../models/Report.js";
+import { Report, formatReportRef, toPublicReport } from "../models/Report.js";
 import { User } from "../models/User.js";
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), "Invalid id");
@@ -98,6 +99,7 @@ export async function createReport(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordHistory(req, { companyId, type: "report", after: toPublicReport(report) });
   send(req, res, report, 201);
 }
 
@@ -109,8 +111,10 @@ export async function updateReport(req, res) {
   if (input.owner && !(await User.countDocuments({ _id: input.owner, company: companyId, guest: { $ne: true } }))) {
     throw new HttpError(400, "The owner must belong to the company", "VALIDATION");
   }
+  const before = toPublicReport(report);
   report.set({ ...input, owner: input.owner ?? null, updatedBy: req.user._id });
   await report.save();
+  await recordHistory(req, { companyId, type: "report", before, after: toPublicReport(report) });
   send(req, res, report);
 }
 
@@ -128,6 +132,7 @@ export async function duplicateReport(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordHistory(req, { companyId, type: "report", after: toPublicReport(copy), note: `Copied from ${formatReportRef(source.ref)}` });
   send(req, res, copy, 201);
 }
 
@@ -137,5 +142,6 @@ export async function deleteReport(req, res) {
   const report = await findReport(req, companyId);
   if (!canDelete(req.user, report)) throw new HttpError(403, "Only admins or the person who created it can delete this report", "FORBIDDEN");
   await report.deleteOne();
+  await recordHistory(req, { companyId, type: "report", before: toPublicReport(report) });
   res.json({ ok: true });
 }

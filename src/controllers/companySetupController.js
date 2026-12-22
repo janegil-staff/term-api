@@ -5,6 +5,7 @@ import { z } from "zod";
 import { resolveCompanyId } from "../lib/companyScope.js";
 import { checkLocations, loadStructure } from "../lib/companyStructure.js";
 import { COUNTRY_CODES } from "../lib/countries.js";
+import { affected, recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { BusinessImpact } from "../models/BusinessImpact.js";
@@ -86,6 +87,7 @@ export async function createItem(req, res) {
   const companyId = await resolveCompanyId(req);
   const input = await checkFields(kind, SCHEMAS[kind].parse(req.body ?? {}), companyId);
   const doc = await STRUCTURE_MODELS[kind].create({ ...input, company: companyId });
+  await recordHistory(req, { companyId, type: kind, after: toPublic[kind](doc) });
   res.status(201).json({ item: toPublic[kind](doc) });
 }
 
@@ -97,8 +99,10 @@ export async function updateItem(req, res) {
   if (!mongoose.isValidObjectId(id)) throw new HttpError(404, `${LABELS[kind]} not found`, "NOT_FOUND");
   const doc = await STRUCTURE_MODELS[kind].findOne({ _id: id, company: companyId });
   if (!doc) throw new HttpError(404, `${LABELS[kind]} not found`, "NOT_FOUND");
+  const before = toPublic[kind](doc);
   doc.set(await checkFields(kind, SCHEMAS[kind].parse(req.body ?? {}), companyId));
   await doc.save();
+  await recordHistory(req, { companyId, type: kind, before, after: toPublic[kind](doc) });
   res.json({ item: toPublic[kind](doc) });
 }
 
@@ -112,20 +116,32 @@ export async function deleteItem(req, res) {
   if (!doc) throw new HttpError(404, `${LABELS[kind]} not found`, "NOT_FOUND");
 
   const scope = { company: companyId };
+  let note = "";
   if (kind === "locations") {
-    await Promise.all([
-      RiskScenario.updateMany(scope, { $pull: { locations: doc._id } }),
-      Incident.updateMany(scope, { $pull: { locations: doc._id } }),
-      BusinessImpact.updateMany(scope, { $pull: { locations: doc._id } }),
-      Project.updateMany(scope, { $pull: { locations: doc._id } }),
+    const [scenarios, incidents, impacts, projects] = await Promise.all([
+      RiskScenario.updateMany({ ...scope, locations: doc._id }, { $pull: { locations: doc._id } }),
+      Incident.updateMany({ ...scope, locations: doc._id }, { $pull: { locations: doc._id } }),
+      BusinessImpact.updateMany({ ...scope, locations: doc._id }, { $pull: { locations: doc._id } }),
+      Project.updateMany({ ...scope, locations: doc._id }, { $pull: { locations: doc._id } }),
+    ]);
+    note = affected("Also removed from", [
+      [scenarios.modifiedCount, "risk scenario", "risk scenarios"],
+      [incidents.modifiedCount, "incident", "incidents"],
+      [impacts.modifiedCount, "business impact analysis", "business impact analyses"],
+      [projects.modifiedCount, "project", "projects"],
     ]);
   }
-  if (kind === "businessUnits") await Location.updateMany({ ...scope, businessUnit: doc._id }, { $set: { businessUnit: null } });
+  if (kind === "businessUnits") {
+    const { modifiedCount } = await Location.updateMany({ ...scope, businessUnit: doc._id }, { $set: { businessUnit: null } });
+    note = affected("Also removed from", [[modifiedCount, "location", "locations"]]);
+  }
   if (kind === "insurers") {
     // Keep the name on the incidents so their loss split stays the same
-    await Incident.updateMany({ ...scope, insurerId: doc._id }, { $set: { insurerId: null, insurer: doc.name } });
+    const { modifiedCount } = await Incident.updateMany({ ...scope, insurerId: doc._id }, { $set: { insurerId: null, insurer: doc.name } });
+    note = affected("The name was kept on", [[modifiedCount, "incident", "incidents"]]);
   }
   await doc.deleteOne();
+  await recordHistory(req, { companyId, type: kind, before: toPublic[kind](doc), note });
   res.json({ ok: true });
 }
 
@@ -165,5 +181,11 @@ export async function changeCurrency(req, res) {
   company.currency = currency;
   company.currencyHistory.push({ from, to: currency, rate, changedAt: new Date(), changedBy: req.user._id });
   await company.save();
+  await recordHistory(req, {
+    companyId,
+    type: "currency",
+    note: rate === 1 ? "" : `All stored amounts were converted (1 ${from} = ${rate} ${currency})`,
+    changes: [{ label: "Currency", before: from, after: currency }],
+  });
   res.json({ currency, history: company.currencyHistory.map((h) => ({ from: h.from, to: h.to, rate: h.rate, changedAt: h.changedAt })).reverse() });
 }

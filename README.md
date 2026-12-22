@@ -59,8 +59,16 @@ scripts/seed-superadmin.js
 | GET / PATCH / DELETE | `/users/:id` | admin+ |
 | POST | `/users/:id/reset-2fa` | admin+ |
 | GET / POST | `/companies` · PATCH `/companies/:id` | superadmin |
+| GET | `/history` | signed in, own company. Filters: `area`, `action`, `user`, `entity`, `from`, `to`, `q`, `cursor`, `limit` |
 
 Errors are always `{ error, code, fields? }`.
+
+## Change history
+
+Controllers call `recordHistory()` (`src/lib/history.js`) after each successful save. It compares the record before and
+after, and stores the difference in words, with the user's name and the time. To follow a new field, add it to its
+type in `src/lib/historyFields.js`. Entries can't be edited or deleted through the API. Changes to users and licenses are
+only shown to admins, and passwords are never stored, only that they changed.
 
 ## Deploy (DigitalOcean App Platform)
 

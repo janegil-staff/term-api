@@ -4,6 +4,7 @@ import { z } from "zod";
 import { INCIDENT_STATUSES, INCIDENT_TYPES, keysOf } from "../lib/assessmentOptions.js";
 import { resolveCompanyId } from "../lib/companyScope.js";
 import { checkLocations, loadStructure } from "../lib/companyStructure.js";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { hasRole } from "../lib/roles.js";
 import { createNumbered } from "../lib/sequence.js";
@@ -152,6 +153,7 @@ export async function createIncident(req, res) {
     createdBy: req.user._id,
     updatedBy: req.user._id,
   });
+  await recordHistory(req, { companyId, type: "incident", after: toPublicIncident(incident) });
   respondOne(req, res, incident, 201);
 }
 
@@ -160,8 +162,10 @@ export async function updateIncident(req, res) {
   const input = incidentSchema.parse(req.body ?? {});
   const companyId = await resolveCompanyId(req);
   const incident = await findIncident(req, companyId);
+  const before = toPublicIncident(incident);
   incident.set({ ...(await toFields(input, companyId, incident)), updatedBy: req.user._id });
   await incident.save();
+  await recordHistory(req, { companyId, type: "incident", before, after: toPublicIncident(incident) });
   respondOne(req, res, incident);
 }
 
@@ -173,5 +177,6 @@ export async function deleteIncident(req, res) {
     throw new HttpError(403, "Only admins or the person who registered it can delete this incident", "FORBIDDEN");
   }
   await incident.deleteOne();
+  await recordHistory(req, { companyId, type: "incident", before: toPublicIncident(incident) });
   res.json({ ok: true });
 }

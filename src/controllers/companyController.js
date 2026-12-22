@@ -1,6 +1,7 @@
 // src/controllers/companyController.js
 import mongoose from "mongoose";
 import { z } from "zod";
+import { recordHistory } from "../lib/history.js";
 import { HttpError } from "../lib/HttpError.js";
 import { Company, toPublicCompany } from "../models/Company.js";
 import { User } from "../models/User.js";
@@ -30,6 +31,7 @@ export async function listCompanies(req, res) {
 export async function createCompany(req, res) {
   const input = companySchema.parse(req.body ?? {});
   const company = await Company.create(input);
+  await recordHistory(req, { companyId: company._id, type: "company", after: toPublicCompany(company) });
   res.status(201).json({ company: { ...toPublicCompany(company), usersUsed: 0 } });
 }
 
@@ -47,8 +49,10 @@ export async function updateCompany(req, res) {
       throw new HttpError(409, `${used} users are active — disable some before lowering the limit`, "LICENSE_IN_USE");
     }
   }
+  const before = toPublicCompany(company);
   Object.assign(company, input);
   await company.save();
+  await recordHistory(req, { companyId: company._id, type: "company", before, after: toPublicCompany(company) });
   const [withCount] = await withUsage([company]);
   res.json({ company: withCount });
 }
