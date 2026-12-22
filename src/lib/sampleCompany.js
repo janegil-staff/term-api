@@ -1,9 +1,11 @@
 // src/lib/sampleCompany.js
 // Creates and removes the sample company (used by "npm run seed" and the superadmin
 // Sample data card). Everything goes through the API's own controllers, so the data is
-// validated and calculated exactly like real input. Real companies are never touched.
+// validated and calculated exactly like real input, and ends up in the History tab with the
+// dates and people from sampleHistory.js. Real companies are never touched.
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
+import mongoose from "mongoose";
 import { BCRYPT_ROUNDS } from "../controllers/authController.js";
 import * as analytics from "../controllers/analyticsController.js";
 import * as companySetup from "../controllers/companySetupController.js";
@@ -13,7 +15,7 @@ import * as reports from "../controllers/reportController.js";
 import * as scenarios from "../controllers/scenarioController.js";
 import * as strategy from "../controllers/strategyController.js";
 import { BusinessImpact } from "../models/BusinessImpact.js";
-import { Company } from "../models/Company.js";
+import { Company, toPublicCompany } from "../models/Company.js";
 import { STRUCTURE_MODELS } from "../models/CompanyStructure.js";
 import { FinancingSettings } from "../models/FinancingSettings.js";
 import { HistoryEntry } from "../models/HistoryEntry.js";
@@ -22,8 +24,10 @@ import { Report } from "../models/Report.js";
 import { RiskScenario } from "../models/RiskScenario.js";
 import { ScenarioCorrelation } from "../models/ScenarioCorrelation.js";
 import { StrategySettings } from "../models/StrategySettings.js";
-import { User } from "../models/User.js";
+import { User, toPublicUser } from "../models/User.js";
+import { recordHistory } from "./history.js";
 import * as data from "./sampleData.js";
+import * as story from "./sampleHistory.js";
 
 export const SAMPLE_USERNAMES = data.USERS.map((u) => u.username);
 export { DEFAULT_COMPANY_NAME } from "./sampleData.js";
@@ -33,12 +37,21 @@ const COMPANY_MODELS = [
   FinancingSettings, StrategySettings, ...Object.values(STRUCTURE_MODELS), HistoryEntry,
 ];
 
-/** Runs a controller as `user` and returns what it would have sent as JSON. */
-async function run(label, handler, user, { body, params = {}, query = {} } = {}) {
+/** Records with their own createdAt/updatedAt, by history type. */
+const DATED_MODELS = {
+  scenario: RiskScenario, incident: Incident, bia: BusinessImpact, correlation: ScenarioCorrelation,
+  report: Report, user: User, ...STRUCTURE_MODELS,
+};
+
+// Shown as the one who set up the company; not a real account
+const TERM_ADMIN = { _id: null, name: "TERM administrator", role: "superadmin" };
+
+/** Runs a controller as `user` and returns what it would have sent as JSON. `at` is the time shown in the history. */
+async function run(label, handler, user, at, { body, params = {}, query = {} } = {}) {
   let out;
   const res = { status() { return this; }, json(d) { out = d; return this; }, cookie() { return this; } };
   try {
-    await handler({ user, body, params, query, headers: {}, cookies: {} }, res);
+    await handler({ user, historyAt: at, body, params, query, headers: {}, cookies: {} }, res);
   } catch (err) {
     const detail = err.issues ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : err.message;
     throw new Error(`${label}: ${detail}`);
@@ -51,6 +64,21 @@ const pick = (map, keys, what) =>
     if (!map[k]) throw new Error(`Unknown ${what} "${k}" in sample data`);
     return map[k];
   });
+
+/** Gives the records the dates their history says, instead of the moment the sample was made. */
+async function matchDatesToHistory(companyId) {
+  const entries = await HistoryEntry.find({ company: companyId, type: { $in: Object.keys(DATED_MODELS) } }).select("type entityId at").sort({ at: 1 }).lean();
+  const dates = new Map();
+  for (const { type, entityId, at } of entries) {
+    const d = dates.get(entityId);
+    if (d) d.updatedAt = at;
+    else dates.set(entityId, { type, createdAt: at, updatedAt: at });
+  }
+  // Straight to the collection, since Mongoose doesn't let createdAt change
+  await Promise.all(
+    [...dates].map(([id, { type, ...set }]) => DATED_MODELS[type].collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: set }))
+  );
+}
 
 /** Removes every sample company with all its data and users. Real companies are never touched. */
 export async function removeSampleCompanies(log = console.log) {
@@ -116,81 +144,130 @@ export async function seedSampleCompany({ name = data.DEFAULT_COMPANY_NAME, pass
     for (const u of data.USERS) {
       users[u.key] = await User.create({ name: u.name, username: u.username, email: u.email, role: u.role, company: company._id, passwordHash });
     }
-    const admin = users.ingrid;
     const userId = (k) => (k ? String(users[k]._id) : null);
-    const as = (label, handler, opts) => run(label, handler, admin, opts);
+    const actor = (k) => (k === "term" ? TERM_ADMIN : users[k]);
+    const at = story.sampleClock();
+    const as = (label, handler, { by, ago }, opts) => run(label, handler, actor(by), at(ago), opts);
+
+    /** Creates a record as it first looked, then makes each later change. Returns the record from the last response. */
+    const play = async (label, { steps = [], ...first }, final, { create, update, toBody = (v) => v, params = {}, key }) => {
+      const [initial, ...later] = story.versions(final, steps);
+      let record = (await as(label, create, first, { params, body: toBody(initial) }))[key];
+      for (const [i, version] of later.entries()) {
+        record = (await as(label, update, steps[i], { params: { ...params, id: record.id }, body: toBody(version, record) }))[key];
+      }
+      return record;
+    };
+
+    /** The same for the company and users, which aren't made through their controllers (those send emails). */
+    const note = async (type, { steps = [], ...first }, final) => {
+      const all = story.versions(final, steps);
+      for (const [i, after] of all.entries()) {
+        const { by, ago } = i ? steps[i - 1] : first;
+        await recordHistory({ user: actor(by), historyAt: at(ago) }, { companyId: company._id, type, before: all[i - 1] ?? null, after });
+      }
+    };
+    await note("company", story.COMPANY, toPublicCompany(company));
+    for (const [k, u] of Object.entries(users)) await note("user", story.USERS[k], toPublicUser(u));
     log(`✔ Company and ${data.USERS.length} users`);
 
-    // Strategy: the defaults (risk matrix, levels, exposures, control quality)
-    await as("strategy", strategy.getStrategy);
-
     // Company structure
+    const structure = (label, kind, when, final, toBody) =>
+      play(label, when, final, { create: companySetup.createItem, update: companySetup.updateItem, params: { kind }, toBody, key: "item" });
     const bu = {};
-    for (const b of data.BUSINESS_UNITS) {
-      bu[b.key] = (await as(`business unit ${b.name}`, companySetup.createItem, { params: { kind: "businessUnits" }, body: { name: b.name, description: b.description } })).item.id;
-    }
+    for (const { key, ...b } of data.BUSINESS_UNITS) bu[key] = (await structure(`business unit ${b.name}`, "businessUnits", story.BUSINESS_UNITS, b)).id;
     const loc = {};
     for (const { key, bu: unit, ...l } of data.LOCATIONS) {
-      loc[key] = (await as(`location ${l.name}`, companySetup.createItem, { params: { kind: "locations" }, body: { ...l, businessUnit: bu[unit] } })).item.id;
+      loc[key] = (await structure(`location ${l.name}`, "locations", story.LOCATIONS[key], { ...l, businessUnit: bu[unit] })).id;
     }
-    for (const p of data.PROJECTS) {
-      await as(`project ${p.name}`, companySetup.createItem, { params: { kind: "projects" }, body: { ...p, locations: pick(loc, p.locations, "location") } });
+    const locations = (keys) => pick(loc, keys, "location");
+    for (const [i, p] of data.PROJECTS.entries()) {
+      await structure(`project ${p.name}`, "projects", story.PROJECTS[i], p, (v) => ({ ...v, locations: locations(v.locations) }));
     }
     const ins = {};
-    for (const { key, ...i } of data.INSURERS) {
-      ins[key] = (await as(`insurer ${i.name}`, companySetup.createItem, { params: { kind: "insurers" }, body: i })).item.id;
-    }
-    await as("geo zones", companySetup.getCompanySetup); // creates the default geo zones
+    for (const { key, ...i } of data.INSURERS) ins[key] = (await structure(`insurer ${i.name}`, "insurers", story.INSURERS, i)).id;
+    await as("geo zones", companySetup.getCompanySetup, story.INSURERS); // creates the default geo zones
     log(`✔ ${data.LOCATIONS.length} locations, ${data.BUSINESS_UNITS.length} business units, ${data.PROJECTS.length} projects, ${data.INSURERS.length} insurers`);
+
+    // Strategy: the defaults (risk matrix, levels, exposures, control quality), after trying out two changes
+    const { toleranceTrial: tolerance, exposureTrial: exposure } = story.STRATEGY;
+    const { strategy: s } = await as("strategy", strategy.getStrategy, { by: tolerance.by, ago: tolerance.from });
+    const stricter = s.riskLevels[s.riskLevels.findIndex((l) => l.key === s.toleranceLevel) - 1] ?? s.riskLevels.at(-1);
+    const setTolerance = (ago, toleranceLevel) => as("risk tolerance", strategy.updateMatrix, { by: tolerance.by, ago }, { body: { matrix: s.matrix, toleranceLevel } });
+    await setTolerance(tolerance.from, stricter.key);
+    await setTolerance(tolerance.to, s.toleranceLevel);
+    const withTrial = (await as("exposure", strategy.addExposure, { by: exposure.by, ago: exposure.from }, { body: { name: exposure.name } })).strategy;
+    const { key: trialKey } = withTrial.exposures.find((e) => e.name === exposure.name);
+    await as("exposure", strategy.deleteExposure, { by: exposure.by, ago: exposure.to }, { params: { key: trialKey } });
 
     // Risk scenarios
     const sc = {};
-    for (const { key, owner, locations, recommendations, ...s } of data.SCENARIOS) {
-      const body = {
-        ...s,
-        owner: userId(owner),
-        locations: pick(loc, locations, "location"),
-        recommendations: recommendations.map(({ responsible, ...r }) => ({ ...r, responsible: userId(responsible) })),
-      };
-      sc[key] = (await as(`scenario ${key}`, scenarios.createScenario, { body })).scenario.id;
+    for (const { key, ...final } of data.SCENARIOS) {
+      const toBody = ({ recommendations, ...v }, saved) => ({
+        ...v,
+        owner: userId(v.owner),
+        locations: locations(v.locations),
+        recommendations: recommendations.map(({ responsible, ...r }) => ({
+          ...r,
+          id: saved?.recommendations.find((x) => x.name === r.name)?.id,
+          responsible: userId(responsible),
+        })),
+      });
+      sc[key] = (await play(`scenario ${key}`, story.SCENARIOS[key], final, { create: scenarios.createScenario, update: scenarios.updateScenario, toBody, key: "scenario" })).id;
     }
     log(`✔ ${data.SCENARIOS.length} risk scenarios with recommendations`);
 
-    // Incidents
-    for (const { ago, reportedAfter, scenario, locations, owner, insurer, ...i } of data.INCIDENTS) {
-      const body = {
-        ...i,
-        dateIncurred: data.daysAgo(ago),
-        dateReported: data.daysAgo(Math.max(0, ago - reportedAfter)),
-        scenario: scenario ? sc[scenario] : null,
-        locations: pick(loc, locations, "location"),
-        owner: userId(owner),
-        insurerId: insurer ? ins[insurer] : null,
-      };
-      await as(`incident "${i.description}"`, incidents.createIncident, { body });
+    // Incidents: reported to TERM the day they were reported, or together when the company started
+    const incidentBody = ({ ago, reportedAfter, scenario, owner, insurer, ...i }) => ({
+      ...i,
+      dateIncurred: data.daysAgo(ago),
+      dateReported: data.daysAgo(Math.max(0, ago - reportedAfter)),
+      scenario: scenario ? sc[scenario] : null,
+      locations: locations(i.locations),
+      owner: userId(owner),
+      insurerId: insurer ? ins[insurer] : null,
+    });
+    for (const [i, final] of data.INCIDENTS.entries()) {
+      const when = { ago: Math.min(story.INCIDENTS_IMPORTED, final.ago - final.reportedAfter), by: final.owner, steps: story.INCIDENT_STEPS[i + 1] };
+      await play(`incident "${final.description}"`, when, final, { create: incidents.createIncident, update: incidents.updateIncident, toBody: incidentBody, key: "incident" });
     }
+    const { ago: twiceAgo, deletedAgo, by: twiceBy } = story.INCIDENT_TWICE;
+    const { incident: twice } = await as("incident registered twice", incidents.createIncident, { by: twiceBy, ago: twiceAgo }, { body: incidentBody(data.INCIDENTS.at(-1)) });
+    await as("incident registered twice", incidents.deleteIncident, { by: twiceBy, ago: deletedAgo }, { params: { id: twice.id } });
     log(`✔ ${data.INCIDENTS.length} incidents`);
 
     // Financing
-    await as("deductibles", financing.updateDeductibles, { body: { deductibles: data.DEDUCTIBLES } });
-    await as("loss factors", financing.updateLossFactors, { body: { lossFactors: data.lossFactors() } });
+    for (const { deductibles = data.DEDUCTIBLES, ...when } of story.DEDUCTIBLES) {
+      await as("deductibles", financing.updateDeductibles, when, { body: { deductibles } });
+    }
+    for (const { withoutDevelopment, ...when } of story.LOSS_FACTORS) {
+      const lossFactors = data.lossFactors().map((f) => (withoutDevelopment ? { ...f, developmentFactors: {} } : f));
+      await as("loss factors", financing.updateLossFactors, when, { body: { lossFactors } });
+    }
     log("✔ Deductibles and loss development factors");
 
     // Analytics
-    for (const { owner, locations, createScenario, ...b } of data.BIAS) {
-      const { bia } = await as(`BIA ${b.description}`, analytics.createBia, {
-        body: { ...b, exposure: "business_interruption", owner: userId(owner), locations: pick(loc, locations, "location") },
-      });
-      if (createScenario) await as(`scenario from ${b.description}`, analytics.createScenarioFromBia, { params: { id: bia.id } });
+    for (const [i, { createScenario, ...final }] of data.BIAS.entries()) {
+      const { scenarioAgo, ...when } = story.BIAS[i];
+      const toBody = (v) => ({ ...v, exposure: "business_interruption", owner: userId(v.owner), locations: locations(v.locations) });
+      const bia = await play(`BIA ${final.description}`, when, final, { create: analytics.createBia, update: analytics.updateBia, toBody, key: "bia" });
+      if (createScenario) await as(`scenario from ${final.description}`, analytics.createScenarioFromBia, { by: when.by, ago: scenarioAgo }, { params: { id: bia.id } });
     }
-    for (const { a, b, ...c } of data.CORRELATIONS) {
-      await as(`correlation ${c.name}`, analytics.createCorrelation, { body: { ...c, scenarioA: sc[a], scenarioB: sc[b] } });
+    for (const [i, { a, b, ...c }] of data.CORRELATIONS.entries()) {
+      const final = { ...c, scenarioA: sc[a], scenarioB: sc[b] };
+      await play(`correlation ${c.name}`, story.CORRELATIONS[i], final, { create: analytics.createCorrelation, update: analytics.updateCorrelation, key: "correlation" });
     }
     log(`✔ ${data.BIAS.length} business impact analyses and ${data.CORRELATIONS.length} correlations`);
 
-    // Reports
-    for (const r of data.REPORTS) await as(`report ${r.title}`, reports.createReport, { body: r });
+    // Reports: made from a template, so later versions keep the elements it gave them
+    for (const [i, final] of data.REPORTS.entries()) {
+      const toBody = (v, saved) => (saved ? { ...v, owner: saved.owner, blocks: saved.blocks } : v);
+      await play(`report ${final.title}`, story.REPORTS[i], final, { create: reports.createReport, update: reports.updateReport, toBody, key: "report" });
+    }
     log(`✔ ${data.REPORTS.length} reports`);
+
+    await matchDatesToHistory(company._id);
+    log(`✔ ${await HistoryEntry.countDocuments({ company: company._id })} changes in the history`);
 
     return { company, users: data.USERS };
   } catch (err) {

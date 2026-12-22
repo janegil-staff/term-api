@@ -63,6 +63,7 @@ export async function recordHistory(req, { companyId, type, before = null, after
 
     await HistoryEntry.create({
       company: companyId,
+      at: req.historyAt ?? new Date(), // only the sample data sets historyAt
       actor: { id: req.user._id, name: req.user.name, role: req.user.role },
       area,
       action,
